@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#12261a">
+  <title>Kepala Stasiun Nusantara</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Layar permainan -->
+  <div id="game" class="hidden">
+    <div id="hud">
+      <button id="btn-pause" class="hud-btn" aria-label="Jeda">❚❚</button>
+      <div class="hud-station"><span id="hud-station"></span><span id="hud-event"></span></div>
+      <div class="hud-item"><span class="lbl">Jam</span><b id="hud-clock">06:00</b></div>
+      <div class="hud-item"><span class="lbl">Pendapatan</span><b id="hud-money">Rp 0</b></div>
+      <div class="hud-item"><span class="lbl">Kepuasan</span><b id="hud-sat">70%</b></div>
+      <div class="hud-item"><span class="lbl">Tepat waktu</span><b id="hud-ontime">0/0</b></div>
+      <button id="btn-speed" class="hud-btn" aria-label="Kecepatan">1×</button>
+    </div>
+    <div id="stage">
+      <canvas id="canvas"></canvas>
+      <div id="hint" class="hidden"></div>
+      <div id="banner" class="hidden"></div>
+    </div>
+    <div id="cards"></div>
+  </div>
+
+  <!-- Menu & layar lain (diisi oleh ui.js) -->
+  <div id="screen" class="screen"></div>
+  <div id="modal" class="hidden"></div>
+  <div id="toast"></div>
+
+  <script src="js/sim.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
