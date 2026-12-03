@@ -18,6 +18,8 @@ ke stasiun yang lebih besar. Progres tidak ada akhirnya.
 - **Upgrade (biaya = dasar × 1,5^level):** tambah jalur, perpanjang peron, interlocking elektrik, gerbang e-money,
   fasilitas (kanopi/eskalator/toilet), kios UMKM (pendapatan pasif & offline), Asisten PPKA (otomatis), CCTV & perawatan.
 - **Skor:** tepat waktu (≤ 2 menit), kepuasan penumpang, pendapatan; 1–3 bintang per dinas.
+- **Tantangan (bisa dimatikan di menu utama):** gangguan & krisis (wesel macet, banjir, sinyal rusak, kereta mogok) serta
+  susulan Kilat & persilangan di lintas jalur tunggal. Konsep fitur berikutnya ada di [KONSEP.md](KONSEP.md).
 - **Fitur harian:** misi harian, prestasi, rekor skor, event musiman (Nataru, mudik Lebaran, libur sekolah, akhir pekan),
   pendapatan offline dari kios.
 

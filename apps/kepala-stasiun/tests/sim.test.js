@@ -110,5 +110,43 @@ test('misi harian deterministik per tanggal', () => {
   assert.strictEqual(a.length, 3);
 });
 
+test('jalur tunggal: petak timur hanya untuk satu kereta, tanpa deadlock', () => {
+  for (const si of [1, 2]) for (let seed = 1; seed <= 6; seed++) {
+    const p = KS.defaultProfile(); p.stationIndex = si; p.stationLevel = 4;
+    const s = new KS.Shift(p, { seed, event });
+    assert.ok(s.singleEast);
+    let guard = 0, maxInBlock = 0;
+    while (!s.finished && guard++ < 100000) {
+      for (const tr of s.trains) if (!tr.outRoute && !tr.outRequested && (tr.state === 'ready' || tr.state === 'dwell' || (tr.state === 'entering' && !tr.type.stops))) s.setRouteOut(tr.id);
+      for (const tr of s.trains) if (s.isFrontOfLine(tr)) { const k = s.bestTrack(tr); if (k != null) s.setRouteIn(tr.id, k); }
+      s.update(0.5);
+      // kereta di petak timur: arah timur yang sudah keluar + arah barat yang belum masuk
+      const inBlock = s.trains.filter(t => t.state !== 'done' && ((t.dir > 0 && t.state === 'departing' && t.pts[t.pts.length - 1][0] > 1300 && t.s - t.len < t.cum[t.cum.length - 1] - 650 && KS.pointAt(t.pts, t.cum, t.s).x > 1090) ||
+        (t.dir < 0 && t.blockClaimed && !t.inRoute && t.track == null && t.state !== 'hidden'))).length;
+      maxInBlock = Math.max(maxInBlock, inBlock);
+    }
+    assert.ok(s.result.served / s.result.total >= 0.9, `stasiun ${si} seed ${seed}: ${s.result.served}/${s.result.total}`);
+    assert.ok(maxInBlock <= 1, 'petak dipakai ' + maxInBlock + ' kereta');
+  }
+});
+
+test('mode santai: tanpa gangguan, susulan & jalur tunggal', () => {
+  const p = KS.defaultProfile(); p.stationIndex = 3;
+  const s = new KS.Shift(p, { seed: 3, event, crises: false, crossings: false });
+  assert.strictEqual(s.disruptions.length, 0);
+  assert.ok(!s.singleEast);
+  assert.ok(s.trains.every(t => !t.overtakenBy));
+});
+
+test('susulan: kereta lambat dijadwalkan berangkat setelah Kilat', () => {
+  let found = 0;
+  for (let seed = 1; seed <= 10; seed++) {
+    const p = KS.defaultProfile(); p.stationIndex = 4; p.stationLevel = 3;
+    const s = new KS.Shift(p, { seed, event });
+    for (const t of s.trains) if (t.overtakenBy) { found++; assert.ok(t.schedDep >= t.overtakenBy.schedDep + 2); }
+  }
+  assert.ok(found > 0);
+});
+
 if (failures) { console.log(failures + ' test gagal'); process.exit(1); }
 console.log('Semua test lulus');

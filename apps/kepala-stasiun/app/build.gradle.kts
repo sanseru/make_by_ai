@@ -4,7 +4,7 @@ plugins {
 
 // Versi aplikasi. versionCode naik otomatis per build GitHub Actions
 // supaya APK baru bisa di-install menimpa versi lama (progres tetap tersimpan).
-val appVersion = "1.1.0"
+val appVersion = "1.2.0"
 
 android {
     namespace = "id.makebyai.kepalastasiun"
