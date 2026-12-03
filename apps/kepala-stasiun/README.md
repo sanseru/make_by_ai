@@ -14,7 +14,7 @@ ke stasiun yang lebih besar. Progres tidak ada akhirnya.
 - **Stasiun & karier:** Halte (2 jalur) → Stasiun Kecil → Kelas II → Kelas I → Stasiun Besar → Hub Koridor (8 jalur),
   lalu koridor baru dibuat otomatis tanpa batas. Pindah tugas memberi Reputasi (+10% pendapatan permanen).
 - **Level stasiun:** jumlah kereta per dinas = dasar × 1,07^(level−1) (maks ×1,6) × faktor event; gangguan makin sering.
-- **Jenis kereta:** Komuter, Lokal, Barang (langsung), Jarak Jauh (butuh peron panjang), Kilat (langsung, paling ketat).
+- **Jenis kereta:** Komuter, Lokal, Barang (langsung), Antarkota (butuh peron panjang), Kilat (langsung, paling ketat).
 - **Upgrade (biaya = dasar × 1,5^level):** tambah jalur, perpanjang peron, interlocking elektrik, gerbang e-money,
   fasilitas (kanopi/eskalator/toilet), kios UMKM (pendapatan pasif & offline), Asisten PPKA (otomatis), CCTV & perawatan.
 - **Skor:** tepat waktu (≤ 2 menit), kepuasan penumpang, pendapatan; 1–3 bintang per dinas.

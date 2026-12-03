@@ -4,6 +4,7 @@
   const KS = window.KS;
   const SFX = window.SFX;
   const SAVE_KEY = 'ksn_save_v1';
+  const GAME_MIN_PER_SEC = 0.5;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -37,7 +38,7 @@
   let shift = null;
   let selectedId = null;
   let paused = false;
-  let speed = profile.speed || 1;
+  let speed = [1, 2, 4].includes(profile.speed) ? profile.speed : 1;
   let screen = 'home';
   let lastTs = 0;
   let uiTimer = 0;
@@ -297,13 +298,13 @@
       text = (tr.waitHome > 0.5 ? '⚠ ' : '') + tr.name;
       bg = tr.waitHome > 3 ? '#c62828' : '#ef6c00';
       if (tr.id === selectedId) { bg = '#ffb300'; fg = '#1d1300'; }
-    } else if (tr.state === 'ready' && !tr.outRoute) {
+    } else if (tr.state === 'ready' && !tr.outRoute && !tr.outRequested) {
       text = '▶ ' + tr.name; bg = '#2e7d32';
     } else if (tr.id === selectedId) {
       text = tr.name;
     }
     if (tr.state === 'dwell') {
-      const f = 1 - tr.dwellLeft / (tr.type.dwell * shift.dwellMult);
+      const f = 1 - tr.dwellLeft / tr.dwellTotal;
       const c = KS.pointAt(tr.pts, tr.cum, tr.s - tr.len / 2);
       ctx.fillStyle = 'rgba(0,0,0,.6)';
       ctx.fillRect(c.x - 22, c.y - 17, 44, 5);
@@ -490,7 +491,8 @@
       const r = shift.setRouteOut(tr.id);
       if (r.ok) {
         SFX.route();
-        toast(tr.state === 'ready' ? tr.name + ' diberangkatkan' : tr.name + ' berangkat setelah siap', 'good');
+        if (r.queued) toast(tr.name + ' dijadwalkan berangkat ' + KS.clockStr(tr.schedDep), 'good');
+        else toast(tr.type.stops ? tr.name + ' diberi sinyal berangkat' : tr.name + ' diberi sinyal langsung', 'good');
       } else { SFX.error(); vibrate(40); toast(r.reason, 'bad'); }
       selectedId = null;
       return;
@@ -514,31 +516,38 @@
   // ---------------------------------------------------------------------------
   const ORDER = { ready: 0, approach: 1, dwell: 2, entering: 3, waitingEntry: 5, departing: 6, hidden: 7 };
 
+  function lateBy(tr) {
+    // menit keterlambatan yang menjadi tanggung jawab pemain (setelah toleransi)
+    const ref = tr.departedAt != null ? tr.departedAt : shift.t;
+    return ref - tr.schedDep - tr.lateIn - tr.type.tol;
+  }
+
   function cardInfo(tr) {
     const s = shift;
-    const trackTxt = tr.track != null ? 'Jalur ' + (tr.track + 1) : '';
-    const late = s.t > tr.schedDep + 2 && tr.departedAt == null;
+    const trackTxt = tr.track != null ? 'J' + (tr.track + 1) : '';
     let st = '', cls = '', bar = null;
     switch (tr.state) {
-      case 'hidden': st = 'Datang ±' + KS.clockStr(tr.spawnT); cls = 'upcoming'; break;
+      case 'hidden': st = 'Belum tiba'; cls = 'upcoming'; break;
       case 'waitingEntry': st = 'Antre di luar stasiun'; cls = 'wait'; break;
       case 'approach':
         if (tr.inRoute) st = tr.inRoute.ready ? 'Masuk ' + trackTxt : 'Menyiapkan wesel…';
-        else if (s.isFrontOfLine(tr)) { st = 'Butuh rute masuk' + (tr.waitHome > 0.5 ? ' • ' + Math.floor(tr.waitHome) + "'" : ''); cls = 'wait'; }
+        else if (s.isFrontOfLine(tr)) { st = 'Butuh rute masuk' + (tr.waitHome > 0.5 ? ' • tunggu ' + Math.floor(tr.waitHome) + "'" : ''); cls = 'wait'; }
         else st = 'Antre di belakang';
         break;
       case 'entering': st = 'Masuk ' + trackTxt; break;
       case 'dwell':
-        st = 'Naik-turun • ' + trackTxt;
-        bar = 1 - tr.dwellLeft / (tr.type.dwell * s.dwellMult);
+        if (tr.dwellLeft > 0) { st = 'Naik-turun penumpang ' + trackTxt; bar = 1 - tr.dwellLeft / tr.dwellTotal; }
+        else st = 'Menunggu jam berangkat ' + trackTxt;
         break;
-      case 'ready': st = tr.outRoute ? 'Sinyal keluar disiapkan' : '▶ Siap berangkat • ' + trackTxt; cls = tr.outRoute ? '' : 'ready'; break;
+      case 'ready': st = tr.outRoute ? 'Sinyal keluar disiapkan' : tr.outRequested ? 'Mengunci wesel…' : '▶ Beri sinyal berangkat'; cls = (tr.outRoute || tr.outRequested) ? '' : 'ready'; break;
       case 'departing': st = 'Berangkat'; break;
       default:
     }
-    if (tr.outRoute && tr.state !== 'departing' && tr.state !== 'ready') st += ' • sinyal ✓';
-    if (late && tr.state !== 'hidden') { st += ' • telat ' + Math.floor(s.t - tr.schedDep) + "'"; if (cls !== 'ready') cls += ' late'; }
-    return { st, cls, bar };
+    if (tr.outRequested && (tr.state === 'dwell' || tr.state === 'entering')) st += ' • terjadwal ✓';
+    if (tr.lateIn && tr.departedAt == null) st = '⏱ +' + tr.lateIn + "' dari asal • " + st;
+    if (tr.state !== 'hidden' && tr.departedAt == null && lateBy(tr) > 0) { st += ' • telat ' + Math.ceil(lateBy(tr)) + "'"; if (cls !== 'ready') cls += ' late'; }
+    const times = tr.type.stops ? 'Dtg ' + KS.clockStr(tr.schedArr) + ' • Brk ' + KS.clockStr(tr.schedDep) : 'Langsung ' + KS.clockStr(tr.schedDep);
+    return { st, cls, bar, times };
   }
 
   function renderCards() {
@@ -558,7 +567,8 @@
       const arrow = tr.dir > 0 ? '→' : '←';
       html += '<button class="card ' + info.cls + (tr.id === selectedId ? ' sel' : '') + '" data-id="' + tr.id + '" style="border-left-color:' + tr.type.color + '">' +
         '<div class="nm">' + arrow + ' ' + esc(tr.name) + '</div>' +
-        '<div class="st">' + esc(info.st) + ' • brk ' + KS.clockStr(tr.schedDep) + '</div>' +
+        '<div class="tm">' + info.times + '</div>' +
+        '<div class="st">' + esc(info.st) + '</div>' +
         (info.bar != null ? '<i class="bar" style="width:' + Math.round(Math.max(0, Math.min(1, info.bar)) * 100) + '%"></i>' : '') +
         '</button>';
     }
@@ -579,10 +589,10 @@
     let text = null;
     if (tutorial) {
       const sel = selectedId != null ? s.trainById(selectedId) : null;
-      const ready = s.trains.find(t => t.state === 'ready' && !t.outRoute);
+      const ready = s.trains.find(t => (t.state === 'ready' || t.state === 'dwell') && !t.outRoute && !t.outRequested);
       const waiting = s.trains.find(t => s.isFrontOfLine(t));
       if (sel && sel.state === 'approach') text = 'Ketuk jalur yang HIJAU untuk mengatur wesel & sinyal masuk';
-      else if (ready) text = 'Kereta siap! Ketuk keretanya (atau kartunya) untuk memberangkatkan';
+      else if (ready) text = 'Kereta di peron: ketuk keretanya untuk menjadwalkan berangkat. Ia berangkat tepat di jam Brk';
       else if (waiting) text = 'Kereta datang! Ketuk keretanya (atau kartunya di bawah) lalu pilih jalur';
       else if (s.t < 2) text = 'Selamat bertugas! Atur kereta agar berangkat tepat waktu';
     }
@@ -606,7 +616,7 @@
           const tr = ev.train;
           const p = KS.pointAt(tr.pts, tr.cum, tr.s - tr.len / 2);
           floaters.push({ x: Math.min(KS.W - 60, Math.max(60, p.x)), y: p.y - 18, t0: performance.now() / 1000,
-            text: (ev.onTime ? '✓ ' : 'Telat ' + Math.round(ev.delay) + "' ") + '+' + KS.fmtRp(ev.revenue).replace('Rp ', 'Rp'),
+            text: (ev.onTime ? '✓ Tepat waktu ' : 'Telat ' + Math.ceil(tr.playerLate) + "' ") + '+' + KS.fmtRp(ev.revenue).replace('Rp ', 'Rp'),
             color: ev.onTime ? '#b9f6ca' : '#ffab91' });
           if (ev.onTime) SFX.coin();
           break;
@@ -635,7 +645,8 @@
     const dt = Math.min(0.1, Math.max(0, (ts - lastTs) / 1000));
     lastTs = ts;
     if (shift) {
-      if (!paused && !shift.finished) shift.update(dt * speed);
+      // 1× = 1 menit game tiap 2 detik nyata
+      if (!paused && !shift.finished) shift.update(dt * speed * GAME_MIN_PER_SEC);
       handleEvents();
       render(ts / 1000);
       uiTimer -= dt;
@@ -683,9 +694,31 @@
   }
 
   $('btn-pause').addEventListener('click', () => { SFX.tap(); pauseGame(); });
+  $('btn-table').addEventListener('click', () => { SFX.tap(); showTimetable(); });
+
+  function showTimetable() {
+    if (!shift || shift.finished) return;
+    paused = true;
+    let rows = '';
+    for (const tr of shift.trains) {
+      let status;
+      if (tr.departedAt != null) {
+        const late = lateBy(tr);
+        status = late > 0 ? '<span style="color:#ff8a80">Telat ' + Math.ceil(late) + "'</span>" : '<span style="color:#b9f6ca">✓ ' + KS.clockStr(tr.departedAt) + '</span>';
+      } else if (tr.state === 'hidden') status = tr.lateIn ? '<span style="color:#ffcc80">+' + tr.lateIn + "' dari asal</span>" : 'Sesuai jadwal';
+      else status = esc(cardInfo(tr).st);
+      rows += '<tr><td><span style="color:' + tr.type.color + '">■</span> ' + esc(tr.name) + '</td><td>' + (tr.dir > 0 ? 'Timur →' : '← Barat') + '</td>' +
+        '<td>' + (tr.type.stops ? KS.clockStr(tr.schedArr) : '—') + '</td><td><b>' + KS.clockStr(tr.schedDep) + '</b></td>' +
+        '<td>' + (tr.track != null ? tr.track + 1 : '') + '</td><td>' + status + '</td></tr>';
+    }
+    openModal('<h2>📋 Jadwal Perjalanan ' + esc(shift.station.name) + '</h2><p class="muted">Sekarang ' + shift.clock +
+      '. Kereta penumpang berangkat tepat di jam Brk. Toleransi: Komuter 3\', Lokal 4\', Antarkota 5\', Kilat 2\', Barang 10\'. Keterlambatan dari stasiun asal tidak dihitung kesalahanmu.</p>' +
+      '<table class="best"><tr><th>Kereta</th><th>Arah</th><th>Dtg</th><th>Brk</th><th>Jlr</th><th>Status</th></tr>' + rows + '</table>' +
+      '<div class="row"><button class="btn primary" data-act="resume">▶ Lanjutkan</button></div>');
+  }
   $('btn-speed').addEventListener('click', () => {
     SFX.tap();
-    speed = speed >= 3 ? 1 : speed + 1;
+    speed = speed >= 4 ? 1 : speed * 2;
     profile.speed = speed;
     $('btn-speed').textContent = speed + '×';
   });
@@ -902,10 +935,10 @@
       '<div class="home"><div class="panel stack">' +
       '<div><b>1. Kereta datang</b><br><span class="muted">Kereta berhenti di sinyal masuk (merah) di ujung kiri/kanan. Ketuk keretanya atau kartunya di bawah layar.</span></div>' +
       '<div><b>2. Pilih jalur</b><br><span class="muted">Jalur yang bisa dipakai menyala hijau. Ketuk jalurnya: wesel berpindah, sinyal kuning lalu hijau, kereta masuk.</span></div>' +
-      '<div><b>3. Berangkatkan</b><br><span class="muted">Setelah naik-turun penumpang selesai (bar kuning penuh), ketuk kereta untuk memberi sinyal berangkat. Kereta Barang & Kilat tidak berhenti: siapkan sinyal keluar lebih awal agar langsung lewat.</span></div>' +
+      '<div><b>3. Berangkatkan</b><br><span class="muted">Ketuk kereta yang sudah di peron untuk menjadwalkan keberangkatan: wesel dikunci menjelang jam Brk dan kereta berangkat tepat waktu. Kereta Barang & Kilat tidak berhenti: beri sinyal keluar lebih awal agar langsung lewat.</span></div>' +
       '<div><b>4. Hindari silang</b><br><span class="muted">Interlocking menolak rute yang bersilangan dengan rute lain di wesel yang sama. Pilih jalur yang tidak memotong kereta yang sedang lewat.</span></div>' +
       '</div><div class="panel stack">' +
-      '<div><b>Skor</b><br><span class="muted">Berangkat maks. 2 menit dari jadwal = tepat waktu. Telat mengurangi pendapatan & kepuasan. Kilat paling ketat.</span></div>' +
+      '<div><b>Jadwal</b><br><span class="muted">Setiap kereta punya jam datang (Dtg) & berangkat (Brk), lihat tombol 📋. Kereta penumpang berangkat tepat di jam Brk setelah kamu jadwalkan. Tiap jenis punya toleransi telat (Komuter 3\', Lokal 4\', Antarkota 5\', Kilat 2\', Barang 10\'). Terlambat dari stasiun asal tidak dihitung kesalahanmu.</span></div>' +
       '<div><b>Bintang</b><br><span class="muted">★ 70% kereta terlayani • ★★ 90% & 60% tepat waktu • ★★★ semua terlayani & 85% tepat waktu.</span></div>' +
       '<div><b>Naik level</b><br><span class="muted">Dinas berbintang menaikkan level stasiun: kereta makin banyak. Beli upgrade, lalu pindah tugas ke stasiun lebih besar. Tidak ada akhir!</span></div>' +
       '<div><b>Kereta</b><br><span class="muted">' + Object.values(KS.TYPES).map(t => '<span style="color:' + t.color + '">■</span> ' + t.label + ' (' + t.cars + ' gerbong' + (t.stops ? ', berhenti ' + t.dwell + "'" : ', langsung') + ')').join(' • ') + '</span></div>' +
