@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- rel -->
+    <path android:fillColor="#FFB0BEC5" android:pathData="M30,84 L36,84 L44,62 L41,62 Z" />
+    <path android:fillColor="#FFB0BEC5" android:pathData="M78,84 L72,84 L64,62 L67,62 Z" />
+    <path android:fillColor="#FF8D6E63" android:pathData="M33,78 L75,78 L76,81 L32,81 Z" />
+    <path android:fillColor="#FF8D6E63" android:pathData="M37,70 L71,70 L72,72.5 L36,72.5 Z" />
+    <!-- badan kereta -->
+    <path android:fillColor="#FFFFB300" android:pathData="M40,30 Q40,24 46,24 L62,24 Q68,24 68,30 L68,66 Q68,70 64,70 L44,70 Q40,70 40,66 Z" />
+    <!-- kaca depan -->
+    <path android:fillColor="#FF263238" android:pathData="M44,31 L64,31 L64,45 L44,45 Z" />
+    <!-- garis -->
+    <path android:fillColor="#FFD32F2F" android:pathData="M40,52 L68,52 L68,56 L40,56 Z" />
+    <!-- lampu -->
+    <path android:fillColor="#FFFFF59D" android:pathData="M45,62 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+    <path android:fillColor="#FFFFF59D" android:pathData="M63,62 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+    <!-- sinyal -->
+    <path android:fillColor="#FF212121" android:pathData="M74,26 L82,26 L82,46 L74,46 Z" />
+    <path android:fillColor="#FF00E676" android:pathData="M78,31 m-2.5,0 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0" />
+    <path android:fillColor="#FF5D4037" android:pathData="M77,46 L79,46 L79,58 L77,58 Z" />
+</vector>

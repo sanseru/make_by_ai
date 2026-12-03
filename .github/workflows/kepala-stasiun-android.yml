@@ -1,0 +1,75 @@
+name: Build Kepala Stasiun APK
+
+on:
+  push:
+    paths:
+      - "apps/kepala-stasiun/**"
+      - ".github/workflows/kepala-stasiun-android.yml"
+  pull_request:
+    paths:
+      - "apps/kepala-stasiun/**"
+      - ".github/workflows/kepala-stasiun-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kepala-stasiun-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: apps/kepala-stasiun
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Test logika game
+        run: node tests/sim.test.js
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Build APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/KepalaStasiun-v1.0.0-build${GITHUB_RUN_NUMBER}.apk"
+          ls -la dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: KepalaStasiun-apk
+          path: apps/kepala-stasiun/dist/*.apk
+
+  # Rilis (pre-release) otomatis hanya saat kode masuk ke branch utama
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: KepalaStasiun-apk
+          path: dist
+
+      - name: Publikasikan ke GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: kepala-stasiun-v1.0.0-build${{ github.run_number }}
+          name: Kepala Stasiun Nusantara v1.0.0 (build ${{ github.run_number }})
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          body: |
+            APK game Kepala Stasiun Nusantara. Unduh file .apk di bawah lalu install di Android 8.0 ke atas
+            (izinkan "install dari sumber tidak dikenal"). Update berikutnya bisa langsung di-install menimpa versi lama.
+          files: dist/*.apk
