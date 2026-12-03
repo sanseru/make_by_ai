@@ -191,7 +191,18 @@
     for (const trk of s.tracks) railLine(c, G.innerX, trk.y, G.endX, trk.y);
     for (const ly of [s.yU, s.yD]) {
       railLine(c, -10, ly, G.outerX, ly);
-      railLine(c, KS.W - G.outerX, ly, KS.W + 10, ly);
+      if (s.singleEast) {
+        railLine(c, KS.W - G.outerX, ly, KS.W - 130, ly);
+        railLine(c, KS.W - 130, ly, KS.W - 80, G.centerY);
+      } else railLine(c, KS.W - G.outerX, ly, KS.W + 10, ly);
+    }
+    if (s.singleEast) {
+      railLine(c, KS.W - 80, G.centerY, KS.W + 10, G.centerY);
+      c.font = 'bold 11px system-ui, sans-serif';
+      c.fillStyle = '#ffe082';
+      c.textAlign = 'right';
+      c.fillText('Jalur tunggal', KS.W - 6, G.centerY + 26);
+      c.textAlign = 'left';
     }
     staticLayer = off;
   }
@@ -303,6 +314,10 @@
     } else if (tr.id === selectedId) {
       text = tr.name;
     }
+    if (tr.brokenUntil > shift.t) { text = '🔧 Mogok ' + Math.ceil(tr.brokenUntil - shift.t) + "' • " + tr.name; bg = '#6a1b9a'; fg = '#fff'; }
+    else if (tr.overtakenBy && tr.overtakenBy.departedAt == null && tr.track != null && tr.state !== 'departing' && !text) {
+      text = '⏸ Disusul ' + tr.overtakenBy.name; bg = '#37474f';
+    }
     if (tr.state === 'dwell') {
       const f = 1 - tr.dwellLeft / tr.dwellTotal;
       const c = KS.pointAt(tr.pts, tr.cum, tr.s - tr.len / 2);
@@ -365,10 +380,34 @@
         ctx.fillRect(G.innerX - 40, trk.y - 10, 80, 20);
         ctx.fillStyle = '#ff8a80';
         ctx.font = 'bold 11px system-ui, sans-serif';
-        ctx.fillText('⚠ Gangguan ' + Math.ceil(trk.blockedUntil - s.t) + "'", G.innerX - 38, trk.y - 14);
+        ctx.fillText('⚠ Wesel macet ' + Math.ceil(trk.blockedUntil - s.t) + "'", G.innerX - 38, trk.y - 14);
       }
     }
     drawActiveMoves();
+    // petak jalur tunggal & sinyal rusak
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    if (s.singleEast) {
+      const b = s.blockE.by;
+      const coming = b && b.dir < 0 && (b.state === 'hidden' || b.state === 'waitingEntry');
+      const txt = b ? 'Petak timur: ' + b.name + (coming ? ' (menuju stasiun)' : '') : (s.blockEFree() ? 'Petak timur: kosong' : 'Petak timur: menunggu aman');
+      const w = ctx.measureText(txt).width + 14;
+      ctx.fillStyle = b ? 'rgba(198,40,40,.85)' : 'rgba(46,125,50,.85)';
+      roundRect(ctx, KS.W - w - 4, G.centerY - 50, w, 18, 9); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.fillText(txt, KS.W - w + 3, G.centerY - 40.5);
+    }
+    for (const side of ['W', 'E']) {
+      if (s.t < s.signalFail[side]) {
+        const txt = '🚦 Sinyal rusak ' + Math.ceil(s.signalFail[side] - s.t) + "'";
+        const w = ctx.measureText(txt).width + 14;
+        const x = side === 'W' ? 4 : KS.W - w - 4;
+        ctx.fillStyle = 'rgba(106,27,154,.9)';
+        roundRect(ctx, x, G.centerY + 34, w, 18, 9); ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.fillText(txt, x + 7, G.centerY + 43.5);
+      }
+    }
     drawSelectionOverlay();
     // sinyal masuk
     drawSignal(G.homeX, s.yU - 16, signalState('W', 'in', s.yU, null), time, true);
@@ -544,7 +583,9 @@
       default:
     }
     if (tr.outRequested && (tr.state === 'dwell' || tr.state === 'entering')) st += ' • terjadwal ✓';
-    if (tr.lateIn && tr.departedAt == null) st = '⏱ +' + tr.lateIn + "' dari asal • " + st;
+    if (tr.brokenUntil > s.t) st = '🔧 Mogok • ' + st;
+    if (tr.overtakenBy && tr.departedAt == null) st = '⏸ disusul ' + tr.overtakenBy.name + ' • ' + st;
+    if (tr.lateIn && tr.departedAt == null) st = '⏱ +' + tr.lateIn + "' • " + st;
     if (tr.state !== 'hidden' && tr.departedAt == null && lateBy(tr) > 0) { st += ' • telat ' + Math.ceil(lateBy(tr)) + "'"; if (cls !== 'ready') cls += ' late'; }
     const times = tr.type.stops ? 'Dtg ' + KS.clockStr(tr.schedArr) + ' • Brk ' + KS.clockStr(tr.schedDep) : 'Langsung ' + KS.clockStr(tr.schedDep);
     return { st, cls, bar, times };
@@ -621,6 +662,10 @@
           if (ev.onTime) SFX.coin();
           break;
         }
+        case 'reroute':
+          SFX.alarm(); vibrate([60, 40, 60]);
+          toast('⚠ ' + ev.text, 'bad');
+          break;
         case 'disruption':
           SFX.alarm(); vibrate([60, 40, 60]);
           $('banner').textContent = '⚠ ' + ev.text;
@@ -661,7 +706,7 @@
   function startShift() {
     SFX.unlock();
     closeModal();
-    shift = new KS.Shift(profile, { date: new Date() });
+    shift = new KS.Shift(profile, { date: new Date(), crises: profile.settings.crises !== false && profile.stats.shifts >= 2, crossings: profile.settings.crossings !== false });
     selectedId = null; paused = false; floaters = []; lastCardsHtml = '';
     screen = 'game';
     $('screen').classList.add('hidden');
@@ -820,7 +865,7 @@
       (ev.key !== 'normal' ? '<span class="event-pill">' + ev.icon + ' ' + esc(ev.label) + ': penumpang ×' + ev.traffic + ', pendapatan ×' + ev.revenue + '</span>' : '') +
       '</div></div>' +
       '<div class="stack">' +
-      '<button class="btn primary" data-go="play">▶ Mulai Dinas<span class="sub">Jam 06:00–09:00 • ±' + Math.round(st.tph * 3 * Math.min(1.6, Math.pow(1.07, profile.stationLevel - 1)) * ev.traffic) + ' kereta</span></button>' +
+      '<button class="btn primary" data-go="play">▶ Mulai Dinas<span class="sub">Jam 06:00–09:00 • ±' + Math.round(st.tph * 3 * Math.min(1.6, Math.pow(1.07, profile.stationLevel - 1)) * ev.traffic * (profile.settings.crossings !== false && (profile.stationIndex === 1 || profile.stationIndex === 2) ? 0.75 : 1)) + ' kereta</span></button>' +
       '<div class="grid2">' +
       '<button class="btn" data-go="upgrade"><span class="ic">🛠️</span><span>Upgrade<span class="sub">Fasilitas stasiun</span></span></button>' +
       '<button class="btn" data-go="missions"><span class="ic">🎯</span><span>Misi Harian<span class="sub">Hadiah tiap hari</span></span>' + (claim ? '<span class="dot">' + claim + '</span>' : '') + '</button>' +
@@ -828,6 +873,10 @@
       '<button class="btn" data-go="achievements"><span class="ic">🏆</span><span>Prestasi<span class="sub">' + profile.achievements.length + '/' + KS.ACHIEVEMENTS.length + '</span></span></button>' +
       '<button class="btn" data-go="records"><span class="ic">📊</span><span>Rekor<span class="sub">Skor terbaik</span></span></button>' +
       '<button class="btn" data-go="sound"><span class="ic">' + (profile.settings.sound ? '🔊' : '🔇') + '</span><span>Suara<span class="sub">' + (profile.settings.sound ? 'Nyala' : 'Mati') + '</span></span></button>' +
+      '</div>' +
+      '<div class="grid2">' +
+      '<button class="btn" data-go="t-crises"><span class="ic">' + (profile.settings.crises !== false ? '⚡' : '😌') + '</span><span>Gangguan & krisis<span class="sub">' + (profile.settings.crises !== false ? 'Nyala: wesel macet, banjir, mogok…' : 'Mati (santai)') + '</span></span></button>' +
+      '<button class="btn" data-go="t-crossings"><span class="ic">' + (profile.settings.crossings !== false ? '🔀' : '😌') + '</span><span>Susulan & persilangan<span class="sub">' + (profile.settings.crossings !== false ? 'Nyala: jalur tunggal, disusul Kilat' : 'Mati (santai)') + '</span></span></button>' +
       '</div>' +
       '<button class="btn" data-go="help"><span class="ic">❓</span><span>Cara bermain</span></button>' +
       '</div></div>');
@@ -938,6 +987,7 @@
       '<div><b>3. Berangkatkan</b><br><span class="muted">Ketuk kereta yang sudah di peron untuk menjadwalkan keberangkatan: wesel dikunci menjelang jam Brk dan kereta berangkat tepat waktu. Kereta Barang & Kilat tidak berhenti: beri sinyal keluar lebih awal agar langsung lewat.</span></div>' +
       '<div><b>4. Hindari silang</b><br><span class="muted">Interlocking menolak rute yang bersilangan dengan rute lain di wesel yang sama. Pilih jalur yang tidak memotong kereta yang sedang lewat.</span></div>' +
       '</div><div class="panel stack">' +
+      '<div><b>Tantangan (bisa dimatikan di menu)</b><br><span class="muted">⚡ Gangguan & krisis: wesel macet, banjir, sinyal rusak (wesel lebih lambat), kereta mogok. Rute ke jalur yang macet dibatalkan, pilih jalur lain. 🔀 Susulan & persilangan: di stasiun kecil, sisi timur berupa jalur tunggal dan hanya satu kereta boleh di petak timur; sisakan satu jalur agar kereta dari timur bisa bersilang. Kereta bertanda ⏸ menunggu disusul Kilat: masukkan Kilat ke jalur lain dan berangkatkan tepat waktu.</span></div>' +
       '<div><b>Jadwal</b><br><span class="muted">Setiap kereta punya jam datang (Dtg) & berangkat (Brk), lihat tombol 📋. Kereta penumpang berangkat tepat di jam Brk setelah kamu jadwalkan. Tiap jenis punya toleransi telat (Komuter 3\', Lokal 4\', Antarkota 5\', Kilat 2\', Barang 10\'). Terlambat dari stasiun asal tidak dihitung kesalahanmu.</span></div>' +
       '<div><b>Bintang</b><br><span class="muted">★ 70% kereta terlayani • ★★ 90% & 60% tepat waktu • ★★★ semua terlayani & 85% tepat waktu.</span></div>' +
       '<div><b>Naik level</b><br><span class="muted">Dinas berbintang menaikkan level stasiun: kereta makin banyak. Beli upgrade, lalu pindah tugas ke stasiun lebih besar. Tidak ada akhir!</span></div>' +
@@ -974,6 +1024,12 @@
     else if (g === 'records') showRecords();
     else if (g === 'help') showHelp();
     else if (g === 'sound') { toggleSound(); showHome(); }
+    else if (g === 't-crises' || g === 't-crossings') {
+      const key = g === 't-crises' ? 'crises' : 'crossings';
+      profile.settings[key] = profile.settings[key] === false;
+      save(); showHome();
+      toast((key === 'crises' ? 'Gangguan & krisis ' : 'Susulan & persilangan ') + (profile.settings[key] ? 'dinyalakan' : 'dimatikan (mode santai)'));
+    }
     else if (g === 'promote') {
       const next = KS.stationAt(profile.stationIndex + 1);
       openModal('<h2>Pindah tugas?</h2><p class="muted">Kamu akan menjadi kepala di <b>' + esc(next.name) + '</b>. Upgrade stasiun lama tidak ikut, uang tetap, dan Reputasi +1.</p>' +

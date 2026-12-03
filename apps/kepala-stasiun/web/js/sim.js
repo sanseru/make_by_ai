@@ -187,6 +187,15 @@
     return { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, ang: Math.atan2(b[1] - a[1], b[0] - a[0]) };
   }
 
+  /** Jarak s pada polyline saat koordinat x pertama kali dicapai. */
+  function sAtX(pts, cum, x) {
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1][0], b = pts[i][0];
+      if ((x - a) * (x - b) <= 0 && a !== b) return cum[i - 1] + (cum[i] - cum[i - 1]) * (x - a) / (b - a);
+    }
+    return 0;
+  }
+
   // Dua pergerakan di satu leher wesel bertabrakan bila memakai ujung yang sama
   // atau lintasannya bersilangan (urutan y terbalik).
   function movesConflict(a, b) {
@@ -212,6 +221,13 @@
       this.finished = false;
       this.events = []; // antrean pesan untuk UI
       this.uidSeq = 1;
+      // Pilihan tantangan (bisa dimatikan untuk mode santai)
+      this.crises = opts.crises !== false;      // gangguan & krisis
+      this.crossings = opts.crossings !== false; // susulan & persilangan
+      const si = profile.stationIndex;
+      this.singleEast = this.crossings && (si === 1 || si === 2); // stasiun kecil di lintas jalur tunggal
+      this.blockE = { by: null, until: -1 }; // petak jalan timur (jalur tunggal)
+      this.signalFail = { W: -1, E: -1 };
 
       const n = this.station.start + (this.up.jalur || 0);
       this.nTracks = n;
@@ -237,6 +253,7 @@
       this.rainUntil = -1;
       this.stats = { served: 0, onTime: 0, revenue: 0, points: 0, delays: 0, maxDelay: 0, byType: {}, onTimeByType: {}, shortPlatform: 0 };
       this.trains = this._makeSchedule();
+      this._planOvertakes();
       this.disruptions = this._makeDisruptions();
     }
 
@@ -244,7 +261,8 @@
     _makeSchedule() {
       const st = this.station, rng = this.rng;
       const traffic = Math.min(1.6, Math.pow(1.07, this.level - 1)) * this.event.traffic;
-      const count = Math.max(4, Math.round(st.tph * (this.end / 60) * traffic));
+      // Lintas jalur tunggal lebih sepi daripada jalur ganda
+      const count = Math.max(4, Math.round(st.tph * (this.end / 60) * traffic * (this.singleEast ? 0.75 : 1)));
       const window0 = 2, window1 = this.end - 32;
       const lastByDir = { 1: -99, '-1': -99 };
       const weights = st.types.map(k => TYPES[k].weight);
@@ -292,29 +310,100 @@
       lateIn = lateIn || 0;
       const spawnT = planT + lateIn;
       const ly = dir > 0 ? this.yU : this.yD;
+      let pts = [[mx(G.farX, dir), ly], [mx(G.outerX, dir), ly]];
+      if (dir < 0 && this.singleEast) pts = [[W - G.farX, G.centerY], [W - 80, G.centerY], [W - 130, ly], [W - G.outerX, ly]];
+      const cum0 = buildPathMeta(pts);
+      const spawnS = sAtX(pts, cum0, mx(G.spawnX, dir));
+      const homeS = sAtX(pts, cum0, mx(G.homeX, dir));
       return {
-        id: this.uidSeq++, name, type, dir, len, lateIn, arrivedAt: null,
-        spawnT, schedArr, schedDep,
-        state: 'hidden', s: SPAWN_S, v: 0, stopS: HOME_S,
-        pts: [[mx(G.farX, dir), ly], [mx(G.outerX, dir), ly]], cum: null,
+        id: this.uidSeq++, name, type, dir, len, lateIn, planT, arrivedAt: null,
+        spawnT, schedArr, schedDep, spawnS, homeS,
+        state: 'hidden', s: spawnS, v: 0, stopS: homeS,
+        pts, cum: null, brokenUntil: -1, overtakenBy: null, overtakes: null, hold: false, blockClaimed: false,
         track: null, inRoute: null, outRoute: null,
         dwellLeft: 0, waitHome: 0, departedAt: null, delay: 0, short: false, leader: null,
         sInner: 0, sEnd: 0, sOuterOut: 0, revenue: 0,
       };
     }
 
+    /** Susulan: kereta lambat menunggu di stasiun sampai Kilat lewat. */
+    _planOvertakes() {
+      if (!this.crossings) return;
+      for (const k of this.trains) {
+        if (k.type.key !== 'kilat') continue;
+        const slow = this.trains.find(t => t.dir === k.dir && !t.overtakenBy && !t.overtakes && t !== k &&
+          (t.type.key === 'lokal' || t.type.key === 'barang') && t.planT <= k.planT - 1 && t.planT >= k.planT - 15);
+        if (!slow) continue;
+        slow.overtakenBy = k;
+        k.overtakes = slow;
+        slow.schedDep = Math.max(slow.schedDep, k.schedDep + 2);
+        if (!slow.type.stops) slow.hold = true; // KA barang berhenti menunggu disusul
+      }
+    }
+
     _makeDisruptions() {
       const list = [];
-      const p = 0.22 * CCTV_MULT[this.up.cctv || 0] * (1 + 0.15 * this.station.index) * (1 + 0.03 * (this.level - 1));
-      for (let slot = 0; slot < this.end - 40; slot += 60) {
+      if (!this.crises) return list;
+      const p = 0.3 * CCTV_MULT[this.up.cctv || 0] * (1 + 0.15 * this.station.index) * (1 + 0.03 * (this.level - 1));
+      const kinds = ['wesel', 'wesel', 'hujan', 'sinyal', 'mogok', 'banjir'];
+      for (let slot = 0; slot < this.end - 40; slot += 45) {
         if (this.rng() < p) {
-          const t = slot + 10 + this.rng() * 40;
-          if (this.rng() < 0.55) list.push({ t, kind: 'wesel', track: Math.floor(this.rng() * this.nTracks), dur: 15 + this.rng() * 12 });
-          else list.push({ t, kind: 'hujan', dur: 25 + this.rng() * 15 });
+          const t = slot + 8 + this.rng() * 30;
+          const kind = kinds[Math.floor(this.rng() * kinds.length)];
+          const track = Math.floor(this.rng() * this.nTracks);
+          if (kind === 'wesel') list.push({ t, kind, track, dur: 15 + this.rng() * 12 });
+          else if (kind === 'hujan') list.push({ t, kind, dur: 25 + this.rng() * 15 });
+          else if (kind === 'sinyal') list.push({ t, kind, side: this.rng() < 0.5 ? 'W' : 'E', dur: 15 + this.rng() * 10 });
+          else if (kind === 'mogok') list.push({ t, kind, dur: 5 + this.rng() * 5 });
+          else if (this.nTracks >= 3) list.push({ t, kind, track: Math.min(track, this.nTracks - 2), dur: 20 + this.rng() * 10 });
         }
       }
       return list;
     }
+
+    _blockTrack(k, until) {
+      const trk = this.tracks[k];
+      trk.blockedUntil = Math.max(trk.blockedUntil, until);
+      // Kereta yang rutenya menuju jalur ini tapi belum masuk harus dialihkan.
+      const tr = trk.train;
+      if (tr && tr.state === 'approach' && tr.inRoute) {
+        this._removeMove(tr.inRoute);
+        tr.inRoute = null; tr.track = null; trk.train = null;
+        this.emit('reroute', { train: tr, text: 'Rute ' + tr.name + ' ke jalur ' + (k + 1) + ' dibatalkan. Pilih jalur lain!' });
+      }
+    }
+
+    _fireDisruption(d) {
+      const dur = Math.round(d.dur);
+      if (d.kind === 'wesel') {
+        this._blockTrack(d.track, this.t + d.dur);
+        this.emit('disruption', { text: 'Wesel jalur ' + (d.track + 1) + ' macet (' + dur + ' menit)' });
+      } else if (d.kind === 'banjir') {
+        this._blockTrack(d.track, this.t + d.dur);
+        this._blockTrack(d.track + 1, this.t + d.dur);
+        this.rainUntil = Math.max(this.rainUntil, this.t + d.dur);
+        this.emit('disruption', { text: 'Banjir! Jalur ' + (d.track + 1) + ' & ' + (d.track + 2) + ' tergenang (' + dur + ' menit)' });
+      } else if (d.kind === 'hujan') {
+        this.rainUntil = this.t + d.dur;
+        this.emit('disruption', { text: 'Hujan deras: kereta melambat (' + dur + ' menit)' });
+      } else if (d.kind === 'sinyal') {
+        this.signalFail[d.side] = this.t + d.dur;
+        this.emit('disruption', { text: 'Sinyal ' + (d.side === 'W' ? 'barat' : 'timur') + ' rusak: wesel diatur manual, lebih lambat (' + dur + ' menit)' });
+      } else if (d.kind === 'mogok') {
+        const cand = this.trains.filter(t => (t.state === 'approach' || t.state === 'entering') && t.brokenUntil < this.t);
+        if (!cand.length) { d.fired = false; d.t = this.t + 2; return; }
+        const tr = cand[Math.floor(this.rng() * cand.length)];
+        tr.brokenUntil = this.t + d.dur;
+        tr.lateIn += Math.ceil(d.dur); // mogok bukan kesalahan pemain
+        this.emit('disruption', { text: tr.name + ' mogok! Lokomotif bantuan datang ±' + dur + ' menit' });
+      }
+    }
+
+    routeTimeFor(side) { return this.routeTime * (this.t < this.signalFail[side] ? 4 : 1); }
+
+    freeTracks() { return this.tracks.filter(k => !k.train && this.t >= k.blockedUntil).length; }
+
+    blockEFree() { return this.blockE.by == null && this.t >= this.blockE.until; }
 
     emit(type, data) { this.events.push(Object.assign({ type }, data || {})); }
 
@@ -357,6 +446,9 @@
       for (const o of this.moves[side]) {
         if (movesConflict(mv, o)) return { ok: false, reason: 'Wesel ' + (side === 'W' ? 'barat' : 'timur') + ' sedang dipakai ' + o.train.name };
       }
+      if (this.singleEast && tr.dir > 0 && this.blockE.by && this.blockE.by.dir < 0 && !this.blockE.by.track && this.freeTracks() <= 1) {
+        return { ok: false, reason: 'Sisakan 1 jalur untuk persilangan ' + this.blockE.by.name };
+      }
       const warn = tr.type.stops && tr.len > this.platformLen ? 'Peron terlalu pendek' : null;
       return { ok: true, warn };
     }
@@ -367,7 +459,7 @@
       if (!c.ok) return c;
       const trk = this.tracks[k];
       const side = tr.dir > 0 ? 'W' : 'E';
-      const mv = { side, kind: 'in', outerY: tr.dir > 0 ? this.yU : this.yD, innerY: trk.y, train: tr, timer: this.routeTime, ready: false };
+      const mv = { side, kind: 'in', outerY: tr.dir > 0 ? this.yU : this.yD, innerY: trk.y, train: tr, timer: this.routeTimeFor(side), ready: false };
       this.moves[side].push(mv);
       tr.inRoute = mv;
       tr.track = k;
@@ -385,6 +477,9 @@
       for (const o of this.moves[side]) {
         if (movesConflict(mv, o)) return { ok: false, reason: 'Wesel ' + (side === 'W' ? 'barat' : 'timur') + ' sedang dipakai ' + o.train.name };
       }
+      if (this.singleEast && tr.dir > 0 && !this.blockEFree()) {
+        return { ok: false, reason: this.blockE.by ? 'Petak timur (jalur tunggal) dipakai ' + this.blockE.by.name : 'Petak timur belum aman' };
+      }
       return { ok: true };
     }
 
@@ -393,7 +488,7 @@
       if (tr && tr.outRequested && !tr.outRoute) return { ok: false, reason: 'Keberangkatan sudah dijadwalkan ' + clockStr(tr.schedDep) };
       // Kereta yang masih naik-turun penumpang: keberangkatan dijadwalkan dulu.
       // Wesel baru dikunci menjelang jam berangkat agar tidak menghalangi kereta lain.
-      if (tr && tr.type.stops && tr.track != null && (tr.state === 'entering' || tr.state === 'dwell') && !tr.outRoute) {
+      if (tr && (tr.type.stops || tr.hold) && tr.track != null && (tr.state === 'entering' || tr.state === 'dwell') && !tr.outRoute) {
         tr.outRequested = true;
         this.emit('route', { train: tr, kind: 'queued' });
         return { ok: true, queued: true };
@@ -405,9 +500,10 @@
       const c = this.checkRouteOut(tr);
       if (!c.ok) return c;
       const side = tr.dir > 0 ? 'E' : 'W';
-      const mv = { side, kind: 'out', outerY: tr.dir > 0 ? this.yU : this.yD, innerY: this.tracks[tr.track].y, train: tr, timer: this.routeTime, ready: false };
+      const mv = { side, kind: 'out', outerY: tr.dir > 0 ? this.yU : this.yD, innerY: this.tracks[tr.track].y, train: tr, timer: this.routeTimeFor(side), ready: false };
       this.moves[side].push(mv);
       tr.outRoute = mv;
+      if (this.singleEast && tr.dir > 0) this.blockE.by = tr;
       this.emit('route', { train: tr, kind: 'out' });
       return c;
     }
@@ -430,13 +526,7 @@
       for (const d of this.disruptions) {
         if (!d.fired && this.t >= d.t) {
           d.fired = true;
-          if (d.kind === 'wesel') {
-            this.tracks[d.track].blockedUntil = this.t + d.dur;
-            this.emit('disruption', { text: 'Gangguan wesel jalur ' + (d.track + 1) + ' (' + Math.round(d.dur) + ' menit)' });
-          } else {
-            this.rainUntil = this.t + d.dur;
-            this.emit('disruption', { text: 'Hujan deras: kereta melambat (' + Math.round(d.dur) + ' menit)' });
-          }
+          this._fireDisruption(d);
         }
       }
       // wesel & sinyal
@@ -459,11 +549,20 @@
       if (this.t >= this.end || (allDone && this.t > this.trains[this.trains.length - 1].spawnT)) this._finish();
     }
 
-    _spawnClear(dir) {
-      const list = this.onMap[dir];
+    _spawnClear(tr) {
+      const list = this.onMap[tr.dir];
       const last = list[list.length - 1];
-      if (!last) return true;
-      return last.s - last.len >= SPAWN_S + 40;
+      if (last && last.s - last.len < tr.spawnS + 40) return false;
+      if (this.singleEast && tr.dir < 0) {
+        // Kereta dari timur baru boleh berangkat dari stasiun sebelah bila petak kosong
+        // dan masih ada jalur bebas untuk persilangan.
+        if (!tr.blockClaimed) {
+          if (!this.blockEFree() || this.freeTracks() < 1) return false;
+          this.blockE.by = tr;
+          tr.blockClaimed = true;
+        }
+      }
+      return true;
     }
 
     _stepTrain(tr, dt) {
@@ -473,7 +572,7 @@
           else return;
         // fallthrough
         case 'waitingEntry':
-          if (this._spawnClear(tr.dir)) {
+          if (this._spawnClear(tr)) {
             const list = this.onMap[tr.dir];
             tr.leader = list[list.length - 1] || null;
             list.push(tr);
@@ -495,8 +594,8 @@
         const trk = this.tracks[tr.track];
         tr.pts.push([mx(G.innerX, tr.dir), trk.y], [mx(G.endX, tr.dir), trk.y]);
         tr.cum = buildPathMeta(tr.pts);
-        tr.sInner = tr.cum[2];
-        tr.sEnd = tr.cum[3];
+        tr.sInner = tr.cum[tr.pts.length - 2];
+        tr.sEnd = tr.cum[tr.pts.length - 1];
         tr.stopS = tr.type.stops ? tr.sInner + (G.platformCX + tr.len / 2 - G.innerX) : tr.sEnd - 10;
         tr.state = 'entering';
       }
@@ -504,14 +603,14 @@
       // keberangkatan terjadwal: kunci wesel saat kereta siap
       if (tr.outRequested && !tr.outRoute && tr.state === 'ready' && this.checkRouteOut(tr).ok) this._createOut(tr);
       // keberangkatan
-      if (tr.outRoute && tr.outRoute.ready && ((tr.state === 'ready' && this.t >= this.departTime(tr)) || (tr.state === 'entering' && !tr.type.stops))) {
+      if (tr.outRoute && tr.outRoute.ready && ((tr.state === 'ready' && this.t >= this.departTime(tr)) || (tr.state === 'entering' && !tr.type.stops && !tr.hold))) {
         this._depart(tr);
       }
 
       // gerak
       if (tr.state === 'approach' || tr.state === 'entering' || tr.state === 'departing') this._move(tr, dt);
 
-      if (tr.state === 'approach' && tr.v < 0.5 && tr.s >= HOME_S - 1) {
+      if (tr.state === 'approach' && tr.v < 0.5 && tr.s >= tr.homeS - 1) {
         tr.waitHome += dt;
         this._waitPenalty(tr, dt);
       }
@@ -519,6 +618,7 @@
       if (tr.state === 'entering' && tr.s >= tr.stopS - 0.5) {
         tr.v = 0;
         if (tr.type.stops) { tr.state = 'dwell'; tr.arrivedAt = this.t; tr.dwellLeft = tr.dwellTotal = Math.max(1, tr.type.dwell * 0.5 * this.dwellMult); this.emit('arrive', { train: tr }); }
+        else if (tr.hold) { tr.state = 'dwell'; tr.arrivedAt = this.t; tr.dwellLeft = tr.dwellTotal = 0.01; }
         else tr.state = 'ready';
       }
       if (tr.state === 'dwell') {
@@ -530,6 +630,7 @@
       if (tr.inRoute && tr.state !== 'approach' && tr.s - tr.len >= tr.sInner + 2) {
         this._removeMove(tr.inRoute);
         tr.inRoute = null;
+        if (tr.dir < 0 && this.blockE.by === tr) this.blockE.by = null; // persilangan selesai
       }
       if (tr.state === 'departing') {
         if (tr.departedAt == null && tr.s >= tr.sEnd) this._recordDeparture(tr);
@@ -537,6 +638,7 @@
         if (tr.outRoute && tr.s - tr.len >= tr.sOuterOut + 5) { this._removeMove(tr.outRoute); tr.outRoute = null; }
         if (tr.s - tr.len >= tr.cum[tr.cum.length - 1] - 650) {
           tr.state = 'done';
+          if (this.blockE.by === tr) { this.blockE.by = null; this.blockE.until = this.t + 1.5; } // sampai stasiun sebelah
           const list = this.onMap[tr.dir];
           const i = list.indexOf(tr);
           if (i >= 0) list.splice(i, 1);
@@ -550,6 +652,7 @@
     }
 
     _move(tr, dt) {
+      if (tr.brokenUntil > this.t) { tr.v = 0; return; }
       let stop = tr.stopS;
       if (tr.state === 'approach' && tr.leader && tr.leader.state !== 'done') stop = Math.min(stop, tr.leader.s - tr.leader.len - 30);
       const dist = stop - tr.s;
@@ -563,9 +666,16 @@
 
     _depart(tr) {
       const ly = tr.dir > 0 ? this.yU : this.yD;
-      tr.pts.push([mx(W - G.outerX, tr.dir), ly], [mx(W - G.farX, tr.dir), ly]);
+      const idx = tr.pts.length;
+      if (tr.dir > 0 && this.singleEast) tr.pts.push([W - G.outerX, ly], [W - 130, ly], [W - 80, G.centerY], [W - G.farX, G.centerY]);
+      else tr.pts.push([mx(W - G.outerX, tr.dir), ly], [mx(W - G.farX, tr.dir), ly]);
       tr.cum = buildPathMeta(tr.pts);
-      tr.sOuterOut = tr.cum[4];
+      tr.sOuterOut = tr.cum[idx];
+      // Susulan gagal: kereta lambat berangkat lebih dulu dari Kilat yang harus menyusulnya
+      if (tr.overtakenBy && tr.overtakenBy.departedAt == null && tr.overtakenBy.state !== 'done') {
+        tr.overtakenBy.stuckBehind = true;
+        this.emit('disruption', { text: 'Susulan gagal! ' + tr.overtakenBy.name + ' tertahan di belakang ' + tr.name });
+      }
       tr.stopS = Infinity;
       tr.state = 'departing';
       this.emit('depart', { train: tr });
@@ -584,7 +694,7 @@
       tr.delay = delay;
       // Keterlambatan dari stasiun asal tidak dihitung sebagai kesalahan pemain,
       // ditambah toleransi per jenis kereta.
-      const late = Math.max(0, this.t - tr.schedDep - tr.lateIn) - tr.type.tol;
+      const late = Math.max(0, this.t - tr.schedDep - tr.lateIn) - tr.type.tol + (tr.stuckBehind ? 8 : 0);
       tr.playerLate = Math.max(0, late);
       const onTime = late <= 0;
       const st = this.stats;
@@ -675,7 +785,7 @@
       version: 1, money: 1000000, xp: 0, reputation: 0,
       stationIndex: 0, stationLevel: 1, stationXp: 0, upgrades: {},
       stats: { shifts: 0, trains: 0, onTime: 0, earned: 0, bestStars: 0, kilatOnTime: 0, promotions: 0 },
-      missions: null, achievements: [], best: [], lastSeen: Date.now(), settings: { sound: true }, speed: 1,
+      missions: null, achievements: [], best: [], lastSeen: Date.now(), settings: { sound: true, crises: true, crossings: true }, speed: 1,
     };
   }
 
@@ -825,6 +935,6 @@
     Shift, stationAt, tierMult, upgradeCost, upgradeMax, buyUpgrade, seasonalEvent,
     defaultProfile, playerLevel, rankTitle, stationXpNeed, canPromote, promote,
     dailyMissions, applyResult, claimMission, checkAchievements, offlineIncome,
-    pointAt, buildPathMeta, movesConflict, clockStr, fmtRp, mulberry32, dateKey,
+    pointAt, buildPathMeta, sAtX, movesConflict, clockStr, fmtRp, mulberry32, dateKey,
   };
 });
