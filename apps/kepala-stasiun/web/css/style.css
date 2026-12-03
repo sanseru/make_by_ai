@@ -48,16 +48,17 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; }
   pointer-events: none;
 }
 #cards {
-  height: 68px; flex: none; display: flex; gap: 6px; padding: 6px 8px; overflow-x: auto; overflow-y: hidden;
+  height: 76px; flex: none; display: flex; gap: 6px; padding: 6px 8px; overflow-x: auto; overflow-y: hidden;
   background: #0c1a11; border-top: 1px solid var(--line); scrollbar-width: none;
 }
 #cards::-webkit-scrollbar { display: none; }
 .card {
-  flex: none; width: 172px; border-radius: 8px; background: var(--panel); border-left: 6px solid #888;
+  flex: none; width: 190px; border-radius: 8px; background: var(--panel); border-left: 6px solid #888;
   padding: 4px 8px; text-align: left; display: flex; flex-direction: column; justify-content: center; gap: 1px;
   position: relative; overflow: hidden;
 }
 .card .nm { font-weight: 700; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .tm { font-size: 11px; color: #ffe082; font-weight: 700; white-space: nowrap; }
 .card .st { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card .st b { color: var(--text); }
 .card.sel { outline: 2px solid var(--accent); background: var(--panel2); }

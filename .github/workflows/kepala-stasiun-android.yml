@@ -43,7 +43,7 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/KepalaStasiun-v1.0.0-build${GITHUB_RUN_NUMBER}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/KepalaStasiun-v1.1.0-build${GITHUB_RUN_NUMBER}.apk"
           ls -la dist
 
       - uses: actions/upload-artifact@v7
@@ -65,8 +65,8 @@ jobs:
       - name: Publikasikan ke GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: kepala-stasiun-v1.0.0-build${{ github.run_number }}
-          name: Kepala Stasiun Nusantara v1.0.0 (build ${{ github.run_number }})
+          tag_name: kepala-stasiun-v1.1.0-build${{ github.run_number }}
+          name: Kepala Stasiun Nusantara v1.1.0 (build ${{ github.run_number }})
           target_commitish: ${{ github.sha }}
           prerelease: true
           body: |

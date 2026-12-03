@@ -36,11 +36,11 @@
   const SHIFT_START_HOUR = 6;
 
   const TYPES = {
-    komuter:   { key: 'komuter',   label: 'Komuter',    cars: 6,  carLen: 30, speed: 150, stops: true,  dwell: 2, fare: 120000, color: '#e53935', accent: '#ffffff', weight: 4 },
-    lokal:     { key: 'lokal',     label: 'Lokal',      cars: 7,  carLen: 30, speed: 140, stops: true,  dwell: 3, fare: 200000, color: '#1e88e5', accent: '#ffeb3b', weight: 3 },
-    barang:    { key: 'barang',    label: 'Barang',     cars: 12, carLen: 30, speed: 115,  stops: false, dwell: 0, fare: 350000, color: '#795548', accent: '#ff9800', weight: 2 },
-    jarakjauh: { key: 'jarakjauh', label: 'Jarak Jauh', cars: 12, carLen: 30, speed: 160, stops: true,  dwell: 5, fare: 600000, color: '#5e35b1', accent: '#ffca28', weight: 2 },
-    kilat:     { key: 'kilat',     label: 'Kilat',      cars: 8,  carLen: 30, speed: 210, stops: false, dwell: 0, fare: 450000, color: '#eceff1', accent: '#d32f2f', weight: 1, strict: true },
+    komuter:   { key: 'komuter',   label: 'Komuter',    cars: 6,  carLen: 30, speed: 150, stops: true,  dwell: 2, tol: 3, fare: 120000, color: '#e53935', accent: '#ffffff', weight: 4 },
+    lokal:     { key: 'lokal',     label: 'Lokal',      cars: 7,  carLen: 30, speed: 140, stops: true,  dwell: 4, tol: 4, fare: 200000, color: '#1e88e5', accent: '#ffeb3b', weight: 3 },
+    barang:    { key: 'barang',    label: 'Barang',     cars: 12, carLen: 30, speed: 115,  stops: false, dwell: 0, tol: 10, fare: 350000, color: '#795548', accent: '#ff9800', weight: 2 },
+    jarakjauh: { key: 'jarakjauh', label: 'Antarkota',  cars: 12, carLen: 30, speed: 160, stops: true,  dwell: 7, tol: 5, fare: 600000, color: '#5e35b1', accent: '#ffca28', weight: 2 },
+    kilat:     { key: 'kilat',     label: 'Kilat',      cars: 8,  carLen: 30, speed: 210, stops: false, dwell: 0, tol: 2, fare: 450000, color: '#eceff1', accent: '#d32f2f', weight: 1, strict: true },
   };
 
   const LONG_NAMES = ['Lintang Kidul', 'Sekar Wangi', 'Bayu Senja', 'Tirta Kencana', 'Merak Putih', 'Damar Wulan',
@@ -80,7 +80,7 @@
   // ---------------------------------------------------------------------------
   const UPGRADES = [
     { key: 'jalur', icon: '🛤️', label: 'Tambah Jalur', desc: 'Menambah 1 sepur berperon. Lebih banyak kereta bisa ditampung.', base: 1500000 },
-    { key: 'peron', icon: '🧱', label: 'Perpanjang Peron', desc: 'Kereta panjang (Jarak Jauh) muat di peron, penumpang tidak kecewa.', base: 900000, max: 3 },
+    { key: 'peron', icon: '🧱', label: 'Perpanjang Peron', desc: 'Kereta panjang (Antarkota) muat di peron, penumpang tidak kecewa.', base: 900000, max: 3 },
     { key: 'interlocking', icon: '🚦', label: 'Interlocking Elektrik', desc: 'Wesel & sinyal siap lebih cepat.', base: 1100000, max: 3 },
     { key: 'gerbang', icon: '💳', label: 'Gerbang e-Money', desc: 'Naik-turun penumpang lebih cepat.', base: 800000, max: 3 },
     { key: 'fasilitas', icon: '🏗️', label: 'Kanopi, Eskalator & Toilet', desc: 'Kepuasan penumpang awal lebih tinggi.', base: 600000, max: 5 },
@@ -228,7 +228,10 @@
       this.dwellMult = DWELL_MULT[this.up.gerbang || 0];
       this.assistInterval = ASSIST_INTERVAL[this.up.asisten || 0];
       this.assistTimer = this.assistInterval;
-      this.sat = Math.min(95, 55 + 6 * (this.up.fasilitas || 0));
+      // Kepuasan = 60% rata-rata nilai perjalanan + 40% skor fasilitas stasiun.
+      this.facilityScore = Math.min(100, 60 + 8 * (this.up.fasilitas || 0));
+      this.ratingSum = 0;
+      this.ratingCount = 0;
       this.moves = { W: [], E: [] };
       this.onMap = { 1: [], '-1': [] };
       this.rainUntil = -1;
@@ -251,8 +254,8 @@
       for (let i = 0; i < count; i++) {
         let t = window0 + (window1 - window0) * (i + rng() * 0.9) / count;
         let dir = rng() < 0.5 ? 1 : -1;
-        if (t - lastByDir[dir] < 4) dir = -dir;
-        if (t - lastByDir[dir] < 4) t = lastByDir[dir] + 4;
+        if (t - lastByDir[dir] < 6) dir = -dir;
+        if (t - lastByDir[dir] < 6) t = lastByDir[dir] + 6;
         lastByDir[dir] = t;
         let r = rng() * wSum, k = st.types[0];
         for (let j = 0; j < st.types.length; j++) { r -= weights[j]; if (r <= 0) { k = st.types[j]; break; } }
@@ -263,27 +266,35 @@
         else if (k === 'barang') name = 'KA Barang ' + (brgNo += 2);
         else if (k === 'kilat') name = 'Kilat ' + (klNo += 2);
         else name = LONG_NAMES[Math.floor(rng() * LONG_NAMES.length)] + ' ' + (jjNo += 2);
-        trains.push(this._newTrain(type, dir, t, name));
+        // Sebagian kereta sudah terlambat dari stasiun asal (bukan salah pemain).
+        const lateIn = rng() < 0.12 ? 3 + Math.floor(rng() * 8) : 0;
+        trains.push(this._newTrain(type, dir, t, name, lateIn));
       }
       trains.sort((a, b) => a.spawnT - b.spawnT);
       return trains;
     }
 
-    _newTrain(type, dir, spawnT, name) {
+    _newTrain(type, dir, planT, name, lateIn) {
+      // Jadwal (Gapeka mini): jam datang di peron & jam berangkat, dibulatkan ke menit.
+      // Dihitung dari waktu rencana + perjalanan + waktu atur rute standar + cadangan.
       const len = type.cars * type.carLen;
       const approxIn = (G.outerX - G.spawnX) + 150; // sampai ujung dalam wesel
-      let schedDep;
+      let schedArr, schedDep;
       if (type.stops) {
         const toPlatform = approxIn + (G.platformCX + len / 2 - G.innerX);
-        schedDep = spawnT + toPlatform / type.speed * 1.25 + 3 + type.dwell + 4;
+        schedArr = Math.ceil(planT + toPlatform / type.speed * 1.1 + ROUTE_TIME[0] + 1);
+        schedDep = schedArr + type.dwell;
       } else {
         const toEnd = approxIn + (G.endX - G.innerX);
-        schedDep = spawnT + toEnd / type.speed * 1.2 + 3 + 3;
+        schedDep = Math.ceil(planT + toEnd / type.speed * 1.1 + ROUTE_TIME[0] + 2);
+        schedArr = schedDep;
       }
+      lateIn = lateIn || 0;
+      const spawnT = planT + lateIn;
       const ly = dir > 0 ? this.yU : this.yD;
       return {
-        id: this.uidSeq++, name, type, dir, len,
-        spawnT, schedArr: spawnT + (G.homeX - G.spawnX) / type.speed, schedDep: Math.round(schedDep),
+        id: this.uidSeq++, name, type, dir, len, lateIn, arrivedAt: null,
+        spawnT, schedArr, schedDep,
         state: 'hidden', s: SPAWN_S, v: 0, stopS: HOME_S,
         pts: [[mx(G.farX, dir), ly], [mx(G.outerX, dir), ly]], cum: null,
         track: null, inRoute: null, outRoute: null,
@@ -309,6 +320,12 @@
 
     // ---------------- query ----------------
     get clock() { return clockStr(this.t); }
+    get sat() {
+      const avg = this.ratingCount ? this.ratingSum / this.ratingCount : 90;
+      return 0.6 * avg + 0.4 * this.facilityScore;
+    }
+    /** Jam paling awal kereta boleh berangkat (tidak boleh mendahului jadwal). */
+    departTime(tr) { return tr.schedDep; }
     weatherMult() { return this.t < this.rainUntil ? 0.7 : 1; }
     trainById(id) { return this.trains.find(t => t.id === id); }
     visibleTrains() { return this.trains.filter(t => t.state !== 'hidden' && t.state !== 'waitingEntry' && t.state !== 'done'); }
@@ -373,6 +390,18 @@
 
     setRouteOut(id) {
       const tr = this.trainById(id);
+      if (tr && tr.outRequested && !tr.outRoute) return { ok: false, reason: 'Keberangkatan sudah dijadwalkan ' + clockStr(tr.schedDep) };
+      // Kereta yang masih naik-turun penumpang: keberangkatan dijadwalkan dulu.
+      // Wesel baru dikunci menjelang jam berangkat agar tidak menghalangi kereta lain.
+      if (tr && tr.type.stops && tr.track != null && (tr.state === 'entering' || tr.state === 'dwell') && !tr.outRoute) {
+        tr.outRequested = true;
+        this.emit('route', { train: tr, kind: 'queued' });
+        return { ok: true, queued: true };
+      }
+      return this._createOut(tr);
+    }
+
+    _createOut(tr) {
       const c = this.checkRouteOut(tr);
       if (!c.ok) return c;
       const side = tr.dir > 0 ? 'E' : 'W';
@@ -472,8 +501,10 @@
         tr.state = 'entering';
       }
 
+      // keberangkatan terjadwal: kunci wesel saat kereta siap
+      if (tr.outRequested && !tr.outRoute && tr.state === 'ready' && this.checkRouteOut(tr).ok) this._createOut(tr);
       // keberangkatan
-      if (tr.outRoute && tr.outRoute.ready && (tr.state === 'ready' || (tr.state === 'entering' && !tr.type.stops))) {
+      if (tr.outRoute && tr.outRoute.ready && ((tr.state === 'ready' && this.t >= this.departTime(tr)) || (tr.state === 'entering' && !tr.type.stops))) {
         this._depart(tr);
       }
 
@@ -487,12 +518,13 @@
 
       if (tr.state === 'entering' && tr.s >= tr.stopS - 0.5) {
         tr.v = 0;
-        if (tr.type.stops) { tr.state = 'dwell'; tr.dwellLeft = tr.type.dwell * this.dwellMult; this.emit('arrive', { train: tr }); }
+        if (tr.type.stops) { tr.state = 'dwell'; tr.arrivedAt = this.t; tr.dwellLeft = tr.dwellTotal = Math.max(1, tr.type.dwell * 0.5 * this.dwellMult); this.emit('arrive', { train: tr }); }
         else tr.state = 'ready';
       }
       if (tr.state === 'dwell') {
         tr.dwellLeft -= dt;
-        if (tr.dwellLeft <= 0) { tr.state = 'ready'; this.emit('ready', { train: tr }); }
+        // Siap diberi sinyal: naik-turun selesai & sudah dekat jam berangkat.
+        if (tr.dwellLeft <= 0 && this.t >= this.departTime(tr) - this.routeTime - 0.5) { tr.state = 'ready'; this.emit('ready', { train: tr }); }
       }
       // lepas rute masuk setelah ekor melewati wesel
       if (tr.inRoute && tr.state !== 'approach' && tr.s - tr.len >= tr.sInner + 2) {
@@ -514,7 +546,7 @@
     }
 
     _waitPenalty(tr, dt) {
-      if (tr.waitHome > 3 && tr.type.stops) this.sat = clamp(this.sat - 0.06 * dt, 0, 100);
+      // Menunggu di sinyal tidak langsung mengurangi kepuasan; yang dinilai adalah ketepatan berangkat.
     }
 
     _move(tr, dt) {
@@ -537,6 +569,7 @@
       tr.stopS = Infinity;
       tr.state = 'departing';
       this.emit('depart', { train: tr });
+      if (tr.type.stops) this._recordDeparture(tr); // jam berangkat = saat kereta mulai meninggalkan peron
     }
 
     _removeMove(mv) {
@@ -549,7 +582,10 @@
       tr.departedAt = this.t;
       const delay = Math.max(0, this.t - tr.schedDep);
       tr.delay = delay;
-      const late = delay - 2;
+      // Keterlambatan dari stasiun asal tidak dihitung sebagai kesalahan pemain,
+      // ditambah toleransi per jenis kereta.
+      const late = Math.max(0, this.t - tr.schedDep - tr.lateIn) - tr.type.tol;
+      tr.playerLate = Math.max(0, late);
       const onTime = late <= 0;
       const st = this.stats;
       st.served++;
@@ -558,10 +594,10 @@
       else st.delays++;
       st.maxDelay = Math.max(st.maxDelay, delay);
       // kepuasan
-      if (onTime) this.sat = clamp(this.sat + 1, 0, 100);
-      else if (delay > 15) this.sat = clamp(this.sat - 4, 0, 100);
-      else if (delay > 5) this.sat = clamp(this.sat - 2, 0, 100);
-      if (tr.short) { this.sat = clamp(this.sat - 3, 0, 100); st.shortPlatform++; }
+      let rating = onTime ? 100 : Math.max(20, 100 - late * 6);
+      if (tr.short) { rating -= 25; st.shortPlatform++; }
+      this.ratingSum += clamp(rating, 0, 100);
+      this.ratingCount++;
       // pendapatan
       let df = 1;
       if (!onTime) df = tr.type.strict ? Math.max(0.2, 1 - late * 0.08) : Math.max(0.3, 1 - late * 0.04);
@@ -608,7 +644,7 @@
       const total = this.trains.length;
       const st = this.stats;
       const missed = total - st.served;
-      this.sat = clamp(this.sat - missed * 3, 0, 100);
+      this.ratingCount += missed; // kereta tak terlayani bernilai 0
       const servedPct = st.served / total;
       const onTimePct = st.served ? st.onTime / total : 0;
       let stars = 0;
