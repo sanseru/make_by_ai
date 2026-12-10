@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Shared code for the OPC Classic (COM/DCOM) emulators: COM server host,
+       registration, OPC interop declarations and the tag simulation engine. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>10</LangVersion>
+    <RootNamespace>OpcClassic.Common</RootNamespace>
+    <AssemblyName>OpcClassic.Common</AssemblyName>
+    <PlatformTarget>x86</PlatformTarget>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="YamlDotNet" Version="16.3.0" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="default-tags.yaml" LogicalName="OpcClassic.Common.default-tags.yaml" />
+  </ItemGroup>
+</Project>

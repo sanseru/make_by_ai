@@ -1,0 +1,55 @@
+# Built-in tag set, used only when no tags.yaml is found.
+# Same schema as emulators/common/tags.yaml (shared by all emulators in this repo).
+settings:
+  update_ms: 1000
+tags:
+  - name: Plant.Tank1.Level
+    type: float
+    unit: "%"
+    description: Tank 1 level
+    sim: {kind: sine, min: 0, max: 100, period: 60}
+  - name: Plant.Tank1.Temperature
+    type: double
+    unit: degC
+    description: Tank 1 temperature
+    sim: {kind: random, min: 20, max: 80, step: 0.5}
+  - name: Plant.Tank1.InletValve
+    type: bool
+    writable: true
+    description: Inlet valve open command
+    initial: false
+  - name: Plant.Tank1.Setpoint
+    type: float
+    writable: true
+    unit: "%"
+    description: Level setpoint
+    initial: 50
+  - name: Plant.Pump1.Running
+    type: bool
+    description: Pump 1 running feedback
+    sim: {kind: square, period: 20}
+  - name: Plant.Pump1.Speed
+    type: int16
+    unit: rpm
+    description: Pump 1 speed
+    sim: {kind: ramp, min: 0, max: 1500, period: 30}
+  - name: Plant.Pump1.RunHours
+    type: uint32
+    unit: s
+    description: Pump 1 run counter
+    sim: {kind: counter, step: 1, period: 1}
+  - name: Plant.Line1.Flow
+    type: double
+    unit: m3/h
+    description: Line 1 flow
+    sim: {kind: sine, min: 10, max: 50, period: 120}
+  - name: Plant.Line1.Pressure
+    type: float
+    unit: bar
+    description: Line 1 pressure
+    sim: {kind: random, min: 2, max: 6, step: 0.1}
+  - name: Plant.Line1.Mode
+    type: int32
+    writable: true
+    description: Line 1 mode (0=off 1=auto 2=manual)
+    initial: 1
