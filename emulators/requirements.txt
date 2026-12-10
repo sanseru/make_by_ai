@@ -1,0 +1,16 @@
+# Inti (dipakai semua emulator)
+PyYAML>=6.0
+pyserial>=3.5
+
+# Per protokol
+asyncua>=1.1          # OPC UA server + historical access
+paho-mqtt>=2.0        # MQTT Sparkplug B edge node / host app
+amqtt>=0.11           # broker MQTT ringan (opsional, untuk --embedded-broker)
+c104>=2.0             # IEC 60870-5-104 (lib60870)
+cpppo>=5.0            # EtherNet/IP CIP server
+python-snap7>=3.0     # Siemens S7comm server (pure Python)
+
+# Test client
+pymodbus>=3.9         # client Modbus
+pylogix>=1.0          # client EtherNet/IP
+pymcprotocol>=0.3     # client MELSEC MC

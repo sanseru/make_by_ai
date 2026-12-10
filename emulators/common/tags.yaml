@@ -1,0 +1,112 @@
+# Konfigurasi tag bersama untuk semua emulator.
+#
+# Setiap emulator membaca file ini dan menyajikan tag yang sama lewat
+# protokolnya masing-masing. Alamat protokol (register Modbus, IOA IEC 104,
+# index DNP3, offset DB S7, dst.) dibagikan otomatis berurutan; jalankan
+#   python run.py map
+# untuk melihat peta alamatnya. Bisa juga dipaksa per tag lewat `addr:`.
+#
+# type : bool | int16 | uint16 | int32 | uint32 | float | double
+# sim  : constant | sine | ramp | random | square | counter
+#        sine/ramp/random: min, max, period (detik); random: step (opsional)
+#        square: period (bool berganti tiap period/2, numerik bergantian min/max)
+#        counter: step (default 1) tiap period detik (default 1)
+# writable: true -> client boleh menulis (coil/holding register, command, setpoint)
+
+settings:
+  update_ms: 1000      # interval simulasi
+
+tags:
+  # ---- Area tangki ----------------------------------------------------
+  - name: Plant.Tank1.Level
+    type: float
+    unit: "%"
+    description: Level tangki 1
+    sim: {kind: sine, min: 10, max: 90, period: 120}
+
+  - name: Plant.Tank1.Temperature
+    type: float
+    unit: degC
+    description: Suhu fluida tangki 1
+    sim: {kind: random, min: 25, max: 35, step: 0.3}
+
+  - name: Plant.Tank1.Pressure
+    type: float
+    unit: bar
+    sim: {kind: ramp, min: 1.0, max: 6.0, period: 60}
+
+  - name: Plant.Tank1.HighAlarm
+    type: bool
+    description: Alarm level tinggi
+    sim: {kind: square, period: 30}
+
+  - name: Plant.Tank1.LevelSetpoint
+    type: float
+    unit: "%"
+    writable: true
+    initial: 75
+    description: Setpoint level (bisa ditulis client)
+
+  # ---- Pompa -----------------------------------------------------------
+  - name: Plant.Pump1.Running
+    type: bool
+    sim: {kind: square, period: 20}
+
+  - name: Plant.Pump1.Start
+    type: bool
+    writable: true
+    description: Perintah start pompa (bisa ditulis client)
+
+  - name: Plant.Pump1.Speed
+    type: int16
+    unit: rpm
+    sim: {kind: sine, min: 1200, max: 1500, period: 45}
+
+  - name: Plant.Pump1.RunHours
+    type: uint32
+    unit: h
+    sim: {kind: counter, step: 1, period: 5}
+
+  # ---- Meter energi ----------------------------------------------------
+  - name: Plant.Meter1.Voltage
+    type: float
+    unit: V
+    sim: {kind: random, min: 218, max: 232, step: 0.5}
+
+  - name: Plant.Meter1.Current
+    type: float
+    unit: A
+    sim: {kind: sine, min: 40, max: 60, period: 90}
+
+  - name: Plant.Meter1.Energy
+    type: uint32
+    unit: kWh
+    sim: {kind: counter, step: 3, period: 2}
+
+  - name: Plant.Meter1.Frequency
+    type: double
+    unit: Hz
+    sim: {kind: random, min: 49.8, max: 50.2, step: 0.02}
+
+  # ---- Valve / CB ------------------------------------------------------
+  - name: Plant.Valve1.Open
+    type: bool
+    writable: true
+    initial: true
+    description: Status/perintah buka valve
+
+  - name: Plant.Valve1.Position
+    type: uint16
+    unit: "%"
+    writable: true
+    initial: 50
+    description: Posisi valve (setpoint)
+
+  - name: Plant.Breaker1.Closed
+    type: bool
+    initial: true
+    description: Status circuit breaker
+
+  - name: Plant.Status.Heartbeat
+    type: int32
+    sim: {kind: counter, step: 1, period: 1}
