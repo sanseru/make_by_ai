@@ -1,0 +1,84 @@
+name: OPC DA/HDA emulators (Windows)
+
+on:
+  push:
+    paths:
+      - "emulators/opc-common/**"
+      - "emulators/opc-da/**"
+      - "emulators/opc-hda/**"
+      - "emulators/opc-tests/**"
+      - "emulators/common/tags.yaml"
+      - ".github/workflows/opc-classic-emulators.yml"
+  pull_request:
+    paths:
+      - "emulators/opc-common/**"
+      - "emulators/opc-da/**"
+      - "emulators/opc-hda/**"
+      - "emulators/opc-tests/**"
+      - "emulators/common/tags.yaml"
+      - ".github/workflows/opc-classic-emulators.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opc-classic-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: emulators
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build (Release, x86, .NET Framework 4.8)
+        run: dotnet build opc-tests/OpcClassic.Tests.csproj -c Release -nologo
+
+      - name: Unit and in-process interface tests
+        run: |
+          ./opc-tests/bin/Release/net48/OpcClassic.Tests.exe
+          if ($LASTEXITCODE -ne 0) { throw "tests failed" }
+
+      - name: Register both servers (/regserver)
+        run: |
+          ./opc-da/bin/Release/net48/OpcDaEmulator.exe /regserver
+          if ($LASTEXITCODE -ne 0) { throw "OPC DA registration failed" }
+          ./opc-hda/bin/Release/net48/OpcHdaEmulator.exe /regserver
+          if ($LASTEXITCODE -ne 0) { throw "OPC HDA registration failed" }
+          reg query "HKLM\SOFTWARE\Classes\OTEmulator.OpcDa.1\CLSID" /reg:32
+          reg query "HKLM\SOFTWARE\Classes\OTEmulator.OpcHda.1\CLSID" /reg:32
+
+      - name: Out-of-process DCOM activation test
+        run: |
+          ./opc-tests/bin/Release/net48/OpcClassic.Tests.exe --com
+          if ($LASTEXITCODE -ne 0) { throw "COM activation tests failed" }
+
+      - name: Unregister
+        if: always()
+        run: |
+          if (Test-Path ./opc-da/bin/Release/net48/OpcDaEmulator.exe) { ./opc-da/bin/Release/net48/OpcDaEmulator.exe /unregserver }
+          if (Test-Path ./opc-hda/bin/Release/net48/OpcHdaEmulator.exe) { ./opc-hda/bin/Release/net48/OpcHdaEmulator.exe /unregserver }
+          Get-Process OpcDaEmulator, OpcHdaEmulator -ErrorAction SilentlyContinue | Stop-Process -Force
+          exit 0
+
+      - name: Package
+        run: |
+          $out = New-Item -ItemType Directory -Force ../dist
+          foreach ($app in @("opc-da/OpcDaEmulator", "opc-hda/OpcHdaEmulator")) {
+            $dir, $name = $app.Split("/")
+            $dest = New-Item -ItemType Directory -Force "$($out.FullName)/$name"
+            Copy-Item "$dir/bin/Release/net48/*" $dest -Recurse -Exclude *.pdb
+            Copy-Item "$dir/README.md", "$dir/*.cmd" $dest
+          }
+          Get-ChildItem ../dist -Recurse | Select-Object FullName
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: opc-classic-emulators
+          path: dist/
+          if-no-files-found: error
