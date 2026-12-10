@@ -6,3 +6,4 @@ Kumpulan aplikasi.
 |---|---|
 | [`apps/perjadin`](apps/perjadin) | Perjadin — aplikasi Android pencatatan perjalanan dinas (anggaran, realisasi, laporan PDF) |
 | [`apps/kepala-stasiun`](apps/kepala-stasiun) | Kepala Stasiun Nusantara — game Android mengatur stasiun & lalu lintas kereta api |
+| [`emulators`](emulators) | Emulator protokol OT/SCADA: Modbus, OPC UA, MQTT Sparkplug B, IEC 60870-5-101/104, DNP3, EtherNet/IP, MELSEC MC, Omron FINS, Siemens S7 |
