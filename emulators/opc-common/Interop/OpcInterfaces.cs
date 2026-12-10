@@ -1,4 +1,5 @@
 using System;
+using FILETIME = System.Runtime.InteropServices.ComTypes.FILETIME;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 
