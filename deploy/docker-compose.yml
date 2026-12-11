@@ -1,0 +1,55 @@
+# Lab OT di VPS: semua emulator Linux + OpcFusion (demo) + Caddy (HTTPS otomatis Let's Encrypt).
+# Pakai lewat setup-vps.sh, atau manual:  cp .env.example .env  (isi)  lalu  docker compose up -d --build
+# Struktur folder yang diharapkan:
+#   <dir>/make_by_ai/   (repo ini)       <dir>/OpcFusion/   (repo sanseru/OpcFusion, OPCFUSION_SRC)
+name: otlab
+
+include:
+  - ../emulators/docker-compose.yml
+
+services:
+  opcfusion:
+    build: ${OPCFUSION_SRC:-../../OpcFusion}
+    image: opcfusion:latest
+    hostname: ${DOMAIN}     # endpoint OPC UA OpcFusion memakai nama domain, bukan ID container
+    restart: unless-stopped
+    depends_on: [opcua, modbus]
+    environment:
+      Urls: http://0.0.0.0:5080
+      ReverseProxy__Enabled: "true"
+      ReverseProxy__TrustedNetworks: 172.30.0.0/24     # hanya Caddy di jaringan compose ini
+      OPCFUSION_SEED_CONFIG: /seed/opcfusion.json      # koneksi demo ke emulator, hanya saat start pertama
+      OPCFUSION_ADMIN_USER: ${OPCFUSION_ADMIN_USER:-admin}
+      OPCFUSION_ADMIN_PASSWORD: ${OPCFUSION_ADMIN_PASSWORD:?isi OPCFUSION_ADMIN_PASSWORD di .env}
+    volumes:
+      - opcfusion-data:/app/App_Data
+      - ./opcfusion-demo.json:/seed/opcfusion.json:ro
+    ports:
+      # Server OPC UA milik OpcFusion (4840 di host sudah dipakai emulator OPC UA).
+      - "${EMU_BIND:-0.0.0.0}:${OPCFUSION_UA_PORT:-4841}:4840"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [opcfusion]
+    environment:
+      DOMAIN: ${DOMAIN:?isi DOMAIN di .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  opcfusion-data:
+  caddy-data:
+  caddy-config:

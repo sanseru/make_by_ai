@@ -1,3 +1,11 @@
 **/__pycache__
 **/*.pyc
 *.sqlite
+
+opc-common
+opc-da
+opc-hda
+opc-tests
+tests
+**/bin
+**/obj

@@ -56,6 +56,10 @@ docker compose up --build
 `docker-compose.yml` menjalankan semua emulator plus Mosquitto sebagai broker MQTT,
 dengan port standar (Modbus 502, S7 102, IEC 104 2404, DNP3 20000, dst.). `common/tags.yaml`
 di-mount ke setiap container, jadi cukup edit file itu lalu restart.
+Sudah diuji: 12 container jalan dan semua client uji (`run.py *-client`) membaca nilai dari container.
+`EMU_BIND=127.0.0.1 docker compose up -d` membatasi port ke mesin lokal.
+
+Untuk VPS (emulator + OpcFusion demo + HTTPS dengan domain) lihat [`../deploy/README.md`](../deploy/README.md).
 
 ## Konfigurasi tag (`common/tags.yaml`)
 
