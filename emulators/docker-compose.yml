@@ -1,5 +1,7 @@
 # Jalankan semua emulator sekaligus:  docker compose up -d --build
 # Ubah tag simulasi di common/tags.yaml (di-mount read-only ke setiap container).
+# Port host bisa diganti per protokol bila bentrok: MODBUS_PORT, MODBUS_RTU_PORT, OPCUA_PORT, MQTT_PORT, IEC104_PORT,
+# IEC101_PORT, DNP3_PORT, ENIP_PORT, MELSEC_PORT, FINS_PORT, S7_PORT (mis. MQTT_PORT=1884 docker compose up -d).
 # EMU_BIND=127.0.0.1 membuat port hanya bisa diakses dari mesin ini (default 0.0.0.0 = semua interface).
 # Untuk VPS + OpcFusion + HTTPS lihat ../deploy/README.md.
 x-emu: &emu
@@ -13,17 +15,17 @@ services:
   modbus:
     <<: *emu
     command: ["modbus", "--port", "502"]
-    ports: ["${EMU_BIND:-0.0.0.0}:502:502"]
+    ports: ["${EMU_BIND:-0.0.0.0}:${MODBUS_PORT:-502}:502"]
 
   modbus-rtu-tcp:          # Modbus RTU-over-TCP (gateway serial)
     <<: *emu
     command: ["modbus", "--mode", "rtu", "--port", "5021"]
-    ports: ["${EMU_BIND:-0.0.0.0}:5021:5021"]
+    ports: ["${EMU_BIND:-0.0.0.0}:${MODBUS_RTU_PORT:-5021}:5021"]
 
   opcua:
     <<: *emu
     command: ["opcua", "--history-db", "/data/opcua-history.sqlite"]
-    ports: ["${EMU_BIND:-0.0.0.0}:4840:4840"]
+    ports: ["${EMU_BIND:-0.0.0.0}:${OPCUA_PORT:-4840}:4840"]
     volumes:
       - ./common/tags.yaml:/app/common/tags.yaml:ro
       - opcua-data:/data
@@ -31,7 +33,7 @@ services:
   mosquitto:
     image: eclipse-mosquitto:2
     restart: unless-stopped
-    ports: ["${EMU_BIND:-0.0.0.0}:1883:1883"]
+    ports: ["${EMU_BIND:-0.0.0.0}:${MQTT_PORT:-1883}:1883"]
     volumes:
       - ./docker/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
 
@@ -43,37 +45,37 @@ services:
   iec104:
     <<: *emu
     command: ["iec104"]
-    ports: ["${EMU_BIND:-0.0.0.0}:2404:2404"]
+    ports: ["${EMU_BIND:-0.0.0.0}:${IEC104_PORT:-2404}:2404"]
 
   iec101:                  # IEC 101 lewat TCP (serial-over-TCP); pakai --serial untuk port fisik
     <<: *emu
     command: ["iec101", "--port", "2405"]
-    ports: ["${EMU_BIND:-0.0.0.0}:2405:2405"]
+    ports: ["${EMU_BIND:-0.0.0.0}:${IEC101_PORT:-2405}:2405"]
 
   dnp3:
     <<: *emu
     command: ["dnp3", "--unsolicited"]
-    ports: ["${EMU_BIND:-0.0.0.0}:20000:20000"]
+    ports: ["${EMU_BIND:-0.0.0.0}:${DNP3_PORT:-20000}:20000"]
 
   ethernetip:
     <<: *emu
     command: ["enip"]
-    ports: ["${EMU_BIND:-0.0.0.0}:44818:44818/tcp", "${EMU_BIND:-0.0.0.0}:44818:44818/udp"]
+    ports: ["${EMU_BIND:-0.0.0.0}:${ENIP_PORT:-44818}:44818/tcp", "${EMU_BIND:-0.0.0.0}:${ENIP_PORT:-44818}:44818/udp"]
 
   melsec:
     <<: *emu
     command: ["melsec", "--udp"]
-    ports: ["${EMU_BIND:-0.0.0.0}:5007:5007/tcp", "${EMU_BIND:-0.0.0.0}:5007:5007/udp"]
+    ports: ["${EMU_BIND:-0.0.0.0}:${MELSEC_PORT:-5007}:5007/tcp", "${EMU_BIND:-0.0.0.0}:${MELSEC_PORT:-5007}:5007/udp"]
 
   fins:
     <<: *emu
     command: ["fins"]
-    ports: ["${EMU_BIND:-0.0.0.0}:9600:9600/tcp", "${EMU_BIND:-0.0.0.0}:9600:9600/udp"]
+    ports: ["${EMU_BIND:-0.0.0.0}:${FINS_PORT:-9600}:9600/tcp", "${EMU_BIND:-0.0.0.0}:${FINS_PORT:-9600}:9600/udp"]
 
   s7:
     <<: *emu
     command: ["s7", "--port", "102"]
-    ports: ["${EMU_BIND:-0.0.0.0}:102:102"]
+    ports: ["${EMU_BIND:-0.0.0.0}:${S7_PORT:-102}:102"]
 
 volumes:
   opcua-data:

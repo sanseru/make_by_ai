@@ -111,7 +111,8 @@ set -a; . ./.env; set +a
 # ---------------------------------------------------------------- 6. firewall
 say "6/7 Firewall"
 $SUDO install -m 755 "$DEPLOY/firewall.sh" /usr/local/sbin/otlab-firewall
-printf 'EMU_ALLOW_IPS="%s"\n' "${EMU_ALLOW_IPS:-}" | $SUDO tee /etc/default/otlab-firewall >/dev/null
+EMU_PORTS="${MODBUS_PORT:-502}/tcp ${MODBUS_RTU_PORT:-5021}/tcp ${OPCUA_PORT:-4840}/tcp ${OPCFUSION_UA_PORT:-4841}/tcp ${MQTT_PORT:-1883}/tcp ${IEC104_PORT:-2404}/tcp ${IEC101_PORT:-2405}/tcp ${DNP3_PORT:-20000}/tcp ${ENIP_PORT:-44818}/tcp ${ENIP_PORT:-44818}/udp ${MELSEC_PORT:-5007}/tcp ${MELSEC_PORT:-5007}/udp ${FINS_PORT:-9600}/tcp ${FINS_PORT:-9600}/udp ${S7_PORT:-102}/tcp"
+printf 'EMU_ALLOW_IPS="%s"\nEMU_PORTS="%s"\n' "${EMU_ALLOW_IPS:-}" "$EMU_PORTS" | $SUDO tee /etc/default/otlab-firewall >/dev/null
 $SUDO tee /etc/systemd/system/otlab-firewall.service >/dev/null <<'UNIT'
 [Unit]
 Description=OT lab: batasi akses port emulator (chain DOCKER-USER)
