@@ -98,6 +98,14 @@ if [ ! -f .env ]; then
 else
   say "5/7 .env sudah ada, dipakai apa adanya"
 fi
+# Subnet Docker internal: pilih yang belum dipakai network Docker lain / route host (sekali, disimpan di .env).
+if ! grep -q '^OTLAB_SUBNET=' .env; then
+  used="$(ip -4 route | awk '{print $1}'; $DOCKER network inspect $($DOCKER network ls -q) --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null | grep -v '^otlab' || true)"
+  for cand in 10.213.47.0/24 10.231.89.0/24 172.29.231.0/24 192.168.231.0/24; do
+    prefix="${cand%.0/24}."
+    if ! printf '%s\n' $used | grep -q "^${prefix}"; then echo "OTLAB_SUBNET=$cand" >> .env; break; fi
+  done
+fi
 set -a; . ./.env; set +a
 
 # ---------------------------------------------------------------- 6. firewall
