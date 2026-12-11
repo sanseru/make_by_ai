@@ -8,6 +8,7 @@
 # Aman dijalankan ulang: repo di-update (git pull), .env yang sudah ada tidak ditimpa, data OpcFusion tetap.
 # Variabel opsional: OTLAB_DIR (default ~/otlab), EMU_BRANCH, OF_BRANCH, DOMAIN, EMU_ALLOW_IPS.
 set -euo pipefail
+trap 'echo "GAGAL di baris $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 OTLAB_DIR="${OTLAB_DIR:-$HOME/otlab}"
 EMU_REPO="https://github.com/sanseru/make_by_ai.git"
@@ -55,12 +56,14 @@ say "4/7 Repo OpcFusion (privat, branch $OF_BRANCH)"
 KEY="$HOME/.ssh/otlab_opcfusion"
 mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
 [ -f "$KEY" ] || ssh-keygen -q -t ed25519 -N "" -C "otlab-vps-deploy-key" -f "$KEY"
-if ! grep -q "Host github-opcfusion" "$HOME/.ssh/config" 2>/dev/null; then
-  printf '\nHost github-opcfusion\n  HostName github.com\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n' "$KEY" >> "$HOME/.ssh/config"
-  chmod 600 "$HOME/.ssh/config"
-fi
-ssh-keyscan -q github.com >> "$HOME/.ssh/known_hosts" 2>/dev/null; sort -u -o "$HOME/.ssh/known_hosts" "$HOME/.ssh/known_hosts"
-until git ls-remote "$OF_REPO" >/dev/null 2>&1; do
+# GitHub lewat ssh.github.com:443 (jalan juga bila port 22 keluar diblokir penyedia VPS).
+# Config SSH tersendiri, ~/.ssh/config milik Anda tidak diubah.
+printf 'Host github-opcfusion\n  HostName ssh.github.com\n  Port 443\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n  StrictHostKeyChecking accept-new\n  UserKnownHostsFile %s\n' \
+  "$KEY" "$HOME/.ssh/otlab_known_hosts" > "$HOME/.ssh/otlab_config"
+chmod 600 "$HOME/.ssh/otlab_config"
+export GIT_SSH_COMMAND="ssh -F $HOME/.ssh/otlab_config"
+until git ls-remote "$OF_REPO" >/dev/null 2>/tmp/otlab-git.err; do
+  grep -v "^Warning: Permanently added" /tmp/otlab-git.err | tail -2 >&2 || true
   echo
   echo "Repo OpcFusion privat. Tambahkan deploy key (read-only) ini di:"
   echo "  https://github.com/sanseru/OpcFusion/settings/keys/new   (Title: otlab-vps, JANGAN centang write access)"
