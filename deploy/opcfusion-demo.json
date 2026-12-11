@@ -263,6 +263,304 @@
           "writable": false
         }
       ]
+    },
+    {
+      "id": "2d2712da-acbb-5c68-b49b-6d8bb095850e",
+      "name": "Emulator-Modbus-RTU-over-TCP",
+      "kind": "Modbus",
+      "enabled": true,
+      "host": "modbus-rtu-tcp",
+      "modbus": {
+        "transport": "RtuOverTcp",
+        "port": 5021,
+        "unitId": 1
+      },
+      "updateRateMs": 1000,
+      "tags": [
+        {
+          "address": "HR0:float",
+          "alias": "Plant.Tank1.Level",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "HR2:float",
+          "alias": "Plant.Tank1.Temperature",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "HR4:float",
+          "alias": "Plant.Tank1.Pressure",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "C0",
+          "alias": "Plant.Tank1.HighAlarm",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "HR6:float",
+          "alias": "Plant.Tank1.LevelSetpoint",
+          "log": false,
+          "deadband": 0,
+          "writable": true
+        },
+        {
+          "address": "C1",
+          "alias": "Plant.Pump1.Running",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "C2",
+          "alias": "Plant.Pump1.Start",
+          "log": false,
+          "deadband": 0,
+          "writable": true
+        },
+        {
+          "address": "HR8:int16",
+          "alias": "Plant.Pump1.Speed",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "HR9:uint32",
+          "alias": "Plant.Pump1.RunHours",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "HR11:float",
+          "alias": "Plant.Meter1.Voltage",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "HR13:float",
+          "alias": "Plant.Meter1.Current",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "HR15:uint32",
+          "alias": "Plant.Meter1.Energy",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "HR17:double",
+          "alias": "Plant.Meter1.Frequency",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "C3",
+          "alias": "Plant.Valve1.Open",
+          "log": false,
+          "deadband": 0,
+          "writable": true
+        },
+        {
+          "address": "HR21:uint16",
+          "alias": "Plant.Valve1.Position",
+          "log": false,
+          "deadband": 0,
+          "writable": true
+        },
+        {
+          "address": "C4",
+          "alias": "Plant.Breaker1.Closed",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "HR22:int32",
+          "alias": "Plant.Status.Heartbeat",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "154cf439-b525-50dc-a53b-7ea38aaf2e49",
+      "name": "Emulator-DNP3",
+      "kind": "Dnp3",
+      "enabled": true,
+      "host": "dnp3",
+      "dnp3": {
+        "transport": "Tcp",
+        "port": 20000,
+        "masterAddress": 1,
+        "outstationAddress": 10,
+        "unsolicited": true
+      },
+      "updateRateMs": 1000,
+      "tags": [
+        {
+          "address": "AI0",
+          "alias": "Plant.Tank1.Level",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "AI1",
+          "alias": "Plant.Tank1.Temperature",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "AI2",
+          "alias": "Plant.Tank1.Pressure",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "BI0",
+          "alias": "Plant.Tank1.HighAlarm",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "AI3",
+          "alias": "Plant.Tank1.LevelSetpoint",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "BI1",
+          "alias": "Plant.Pump1.Running",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "BI2",
+          "alias": "Plant.Pump1.Start",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "AI4",
+          "alias": "Plant.Pump1.Speed",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "CNT0",
+          "alias": "Plant.Pump1.RunHours",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "AI5",
+          "alias": "Plant.Meter1.Voltage",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "AI6",
+          "alias": "Plant.Meter1.Current",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "CNT1",
+          "alias": "Plant.Meter1.Energy",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "AI7",
+          "alias": "Plant.Meter1.Frequency",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "BI3",
+          "alias": "Plant.Valve1.Open",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "AI8",
+          "alias": "Plant.Valve1.Position",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "BI4",
+          "alias": "Plant.Breaker1.Closed",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "CNT2",
+          "alias": "Plant.Status.Heartbeat",
+          "log": false,
+          "deadband": 0,
+          "writable": false
+        },
+        {
+          "address": "AO0",
+          "alias": "Plant.Tank1.LevelSetpoint.Cmd",
+          "log": false,
+          "deadband": 0,
+          "writable": true
+        },
+        {
+          "address": "AO1",
+          "alias": "Plant.Valve1.Position.Cmd",
+          "log": false,
+          "deadband": 0,
+          "writable": true
+        },
+        {
+          "address": "BO0",
+          "alias": "Plant.Pump1.Start.Cmd",
+          "log": false,
+          "deadband": 0,
+          "writable": true
+        },
+        {
+          "address": "BO1",
+          "alias": "Plant.Valve1.Open.Cmd",
+          "log": false,
+          "deadband": 0,
+          "writable": true
+        }
+      ]
     }
   ],
   "uaServer": {
