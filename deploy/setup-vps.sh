@@ -106,12 +106,45 @@ if ! grep -q '^OTLAB_SUBNET=' .env; then
     if ! printf '%s\n' $used | grep -q "^${prefix}"; then echo "OTLAB_SUBNET=$cand" >> .env; break; fi
   done
 fi
+set_env() { if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else echo "$1=$2" >> .env; fi; }
+# Port yang dipakai program lain (bukan container lab ini, yang dihentikan dulu).
+$DOCKER compose down --remove-orphans >/dev/null 2>&1 || true
+busy() { $SUDO ss -Hlntu "sport = :$1" | grep -q .; }
+busy_by() { $SUDO ss -Hlntup "sport = :$1" | grep -o 'users:(("[^"]*' | head -1 | sed 's/.*"//' || true; }
+
+# Reverse proxy: Caddy di 80/443, atau nginx yang sudah ada di VPS.
+PROXY=caddy
+if busy 80 || busy 443; then
+  holder="$(busy_by 443)"; [ -n "$holder" ] || holder="$(busy_by 80)"
+  if [ "$holder" = nginx ] || command -v nginx >/dev/null; then
+    PROXY=nginx; set_env COMPOSE_PROFILES ""
+    echo "Port 80/443 dipakai nginx: OpcFusion dipasang sebagai site nginx baru (Caddy tidak dipakai)."
+  else
+    echo "Port 80/443 dipakai '$holder' (bukan nginx). Hentikan program itu, atau set HTTP_PORT/HTTPS_PORT di .env." >&2
+    exit 1
+  fi
+elif ! grep -q '^COMPOSE_PROFILES=' .env; then
+  set_env COMPOSE_PROFILES caddy
+fi
+
+# Port emulator yang bentrok dipindah ke port bebas berikutnya (disimpan di .env).
+for pair in MODBUS_PORT:502 MODBUS_RTU_PORT:5021 OPCUA_PORT:4840 OPCFUSION_UA_PORT:4841 MQTT_PORT:1883 IEC104_PORT:2404 \
+            IEC101_PORT:2405 DNP3_PORT:20000 ENIP_PORT:44818 MELSEC_PORT:5007 FINS_PORT:9600 S7_PORT:102 OPCFUSION_WEB_PORT:5080; do
+  var="${pair%%:*}"; def="${pair#*:}"
+  cur="$(grep "^$var=" .env | cut -d= -f2 || true)"; cur="${cur:-$def}"
+  if busy "$cur"; then
+    new=$((cur + 1)); while busy "$new"; do new=$((new + 1)); done
+    echo "Port $cur ($var) dipakai '$(busy_by "$cur")' -> memakai $new"
+    set_env "$var" "$new"
+  fi
+done
 set -a; . ./.env; set +a
 
 # ---------------------------------------------------------------- 6. firewall
 say "6/7 Firewall"
 $SUDO install -m 755 "$DEPLOY/firewall.sh" /usr/local/sbin/otlab-firewall
-printf 'EMU_ALLOW_IPS="%s"\n' "${EMU_ALLOW_IPS:-}" | $SUDO tee /etc/default/otlab-firewall >/dev/null
+EMU_PORTS="${MODBUS_PORT:-502}/tcp ${MODBUS_RTU_PORT:-5021}/tcp ${OPCUA_PORT:-4840}/tcp ${OPCFUSION_UA_PORT:-4841}/tcp ${MQTT_PORT:-1883}/tcp ${IEC104_PORT:-2404}/tcp ${IEC101_PORT:-2405}/tcp ${DNP3_PORT:-20000}/tcp ${ENIP_PORT:-44818}/tcp ${ENIP_PORT:-44818}/udp ${MELSEC_PORT:-5007}/tcp ${MELSEC_PORT:-5007}/udp ${FINS_PORT:-9600}/tcp ${FINS_PORT:-9600}/udp ${S7_PORT:-102}/tcp"
+printf 'EMU_ALLOW_IPS="%s"\nEMU_PORTS="%s"\n' "${EMU_ALLOW_IPS:-}" "$EMU_PORTS" | $SUDO tee /etc/default/otlab-firewall >/dev/null
 $SUDO tee /etc/systemd/system/otlab-firewall.service >/dev/null <<'UNIT'
 [Unit]
 Description=OT lab: batasi akses port emulator (chain DOCKER-USER)
@@ -136,6 +169,20 @@ fi
 # ---------------------------------------------------------------- 7. jalankan
 say "7/7 Build & start (build pertama bisa 5-15 menit)"
 $DOCKER compose up -d --build --remove-orphans
+
+if [ "$PROXY" = nginx ]; then
+  say "Site nginx + sertifikat HTTPS untuk $DOMAIN"
+  if [ -d /etc/nginx/sites-available ]; then CONF=/etc/nginx/sites-available/otlab-opcfusion.conf; else CONF=/etc/nginx/conf.d/otlab-opcfusion.conf; fi
+  if [ ! -f "$CONF" ]; then   # sekali saja: certbot menambahkan blok 443 ke file ini
+    sed -e "s|__DOMAIN__|$DOMAIN|g" -e "s|__PORT__|${OPCFUSION_WEB_PORT:-5080}|g" "$DEPLOY/nginx-opcfusion.conf" | $SUDO tee "$CONF" >/dev/null
+    [ -d /etc/nginx/sites-enabled ] && $SUDO ln -sf "$CONF" /etc/nginx/sites-enabled/otlab-opcfusion.conf
+  fi
+  $SUDO nginx -t && $SUDO systemctl reload nginx
+  command -v certbot >/dev/null || $SUDO apt-get install -y -qq certbot python3-certbot-nginx >/dev/null
+  if ! $SUDO certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email --redirect --keep-until-expiring; then
+    echo "certbot gagal (record A $DOMAIN sudah ke VPS ini?). Web tetap bisa lewat http://$DOMAIN; ulangi: sudo certbot --nginx -d $DOMAIN" >&2
+  fi
+fi
 sleep 5
 $DOCKER compose ps --format 'table {{.Service}}\t{{.Status}}'
 
@@ -146,9 +193,10 @@ cat <<INFO
  Web OpcFusion : https://$DOMAIN   (record A domain harus ke $ip4)
  Login pertama : $OPCFUSION_ADMIN_USER / $OPCFUSION_ADMIN_PASSWORD   (wajib ganti saat login pertama)
                  (password awal ini tersimpan di $DEPLOY/.env)
- Emulator      : Modbus TCP $ip4:502 | RTU-over-TCP :5021 | OPC UA opc.tcp://$ip4:4840/emulator/
-                 MQTT :1883 | IEC 104 :2404 | IEC 101 :2405 | DNP3 :20000 | EtherNet/IP :44818
-                 MELSEC :5007 | FINS :9600 | S7 :102 | OPC UA server OpcFusion :4841
+ Emulator      : Modbus TCP $ip4:${MODBUS_PORT:-502} | RTU-over-TCP :${MODBUS_RTU_PORT:-5021} | OPC UA opc.tcp://$ip4:${OPCUA_PORT:-4840}/emulator/
+                 MQTT :${MQTT_PORT:-1883} | IEC 104 :${IEC104_PORT:-2404} | IEC 101 :${IEC101_PORT:-2405} | DNP3 :${DNP3_PORT:-20000}
+                 EtherNet/IP :${ENIP_PORT:-44818} | MELSEC :${MELSEC_PORT:-5007} | FINS :${FINS_PORT:-9600} | S7 :${S7_PORT:-102}
+                 OPC UA server OpcFusion :${OPCFUSION_UA_PORT:-4841}
  Akses emulator: ${EMU_ALLOW_IPS:-semua IP (tanpa pembatasan)}
  Log           : cd $DEPLOY && docker compose logs -f opcfusion
  Update        : bash $0   (jalankan ulang skrip ini)

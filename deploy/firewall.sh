@@ -12,7 +12,7 @@ set -euo pipefail
 ALLOW="${1:-${EMU_ALLOW_IPS:-}}"
 CHAIN=OTLAB-EMU
 # port host  proto   (OpcFusion OPC UA server = 4841)
-PORTS="502/tcp 5021/tcp 4840/tcp 4841/tcp 1883/tcp 2404/tcp 2405/tcp 20000/tcp 44818/tcp 44818/udp 5007/tcp 5007/udp 9600/tcp 9600/udp 102/tcp"
+PORTS="${EMU_PORTS:-502/tcp 5021/tcp 4840/tcp 4841/tcp 1883/tcp 2404/tcp 2405/tcp 20000/tcp 44818/tcp 44818/udp 5007/tcp 5007/udp 9600/tcp 9600/udp 102/tcp}"
 
 [ "$(id -u)" = 0 ] || { echo "Jalankan dengan sudo." >&2; exit 1; }
 IF="${FW_IF:-}"; [ -n "$IF" ] || IF="$(ip route show default | awk '/default/ {print $5; exit}')"
