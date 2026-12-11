@@ -20,6 +20,11 @@ read-only untuk repo privat OpcFusion (Anda menempelkannya di GitHub → Setting
 (password admin awal acak), memasang firewall port emulator, lalu `docker compose up -d --build`.
 Jalankan ulang skrip yang sama untuk update.
 
+Bila port 80/443 sudah dipakai **nginx** di VPS, skrip tidak memakai Caddy: OpcFusion dipasang sebagai site nginx
+baru (`nginx-opcfusion.conf`, upstream `127.0.0.1:5080`) dan sertifikat dibuat dengan `certbot --nginx`.
+Port emulator yang sudah dipakai program lain (mis. Mosquitto di 1883) otomatis dipindah ke port bebas berikutnya
+dan dicatat di `.env` (`MQTT_PORT=1884`, dst.); ringkasan di akhir skrip menampilkan port yang dipakai.
+
 Sebelumnya: arahkan record **A** domain (mis. `opfusion.harislukman.my.id`) ke IP VPS, dan buka port 80 + 443
 di firewall penyedia VPS (Let's Encrypt butuh keduanya).
 
@@ -28,7 +33,8 @@ di firewall penyedia VPS (Let's Encrypt butuh keduanya).
 | File | Fungsi |
 |---|---|
 | `docker-compose.yml` | Menggabungkan `../emulators/docker-compose.yml` + OpcFusion + Caddy (proyek compose `otlab`) |
-| `Caddyfile` | HTTPS untuk `$DOMAIN` → `opcfusion:5080` |
+| `Caddyfile` | HTTPS untuk `$DOMAIN` → `opcfusion:5080` (profil `caddy`) |
+| `nginx-opcfusion.conf` | Site nginx bila VPS sudah memakai nginx di 80/443 |
 | `opcfusion-demo.json` | Konfigurasi awal OpcFusion: koneksi `Emulator-OPCUA` dan `Emulator-Modbus`, 17 tag masing-masing. Hanya dipakai saat start pertama (volume data kosong) |
 | `.env.example` | Domain, admin awal, port, IP yang diizinkan |
 | `firewall.sh` | Membatasi port emulator ke IP tertentu lewat chain `DOCKER-USER` |

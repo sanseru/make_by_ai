@@ -25,10 +25,13 @@ services:
       - opcfusion-data:/app/App_Data
       - ./opcfusion-demo.json:/seed/opcfusion.json:ro
     ports:
+      # Web OpcFusion hanya untuk reverse proxy di VPS ini (nginx host). Caddy memakai jaringan internal.
+      - "127.0.0.1:${OPCFUSION_WEB_PORT:-5080}:5080"
       # Server OPC UA milik OpcFusion (4840 di host sudah dipakai emulator OPC UA).
       - "${EMU_BIND:-0.0.0.0}:${OPCFUSION_UA_PORT:-4841}:4840"
 
-  caddy:
+  caddy:                   # aktif bila COMPOSE_PROFILES=caddy; matikan bila VPS sudah punya nginx (lihat nginx-opcfusion.conf)
+    profiles: ["caddy"]
     image: caddy:2
     restart: unless-stopped
     depends_on: [opcfusion]
