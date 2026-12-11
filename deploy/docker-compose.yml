@@ -17,7 +17,7 @@ services:
     environment:
       Urls: http://0.0.0.0:5080
       ReverseProxy__Enabled: "true"
-      ReverseProxy__TrustedNetworks: 172.30.0.0/24     # hanya Caddy di jaringan compose ini
+      ReverseProxy__TrustedNetworks: ${OTLAB_SUBNET:-10.213.47.0/24}   # hanya Caddy di jaringan compose ini
       OPCFUSION_SEED_CONFIG: /seed/opcfusion.json      # koneksi demo ke emulator, hanya saat start pertama
       OPCFUSION_ADMIN_USER: ${OPCFUSION_ADMIN_USER:-admin}
       OPCFUSION_ADMIN_PASSWORD: ${OPCFUSION_ADMIN_PASSWORD:?isi OPCFUSION_ADMIN_PASSWORD di .env}
@@ -47,7 +47,7 @@ networks:
   default:
     ipam:
       config:
-        - subnet: 172.30.0.0/24
+        - subnet: ${OTLAB_SUBNET:-10.213.47.0/24}   # ganti di .env bila bentrok dengan network lain
 
 volumes:
   opcfusion-data:
