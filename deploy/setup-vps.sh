@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# Pasang lab OT (emulator + OpcFusion demo + HTTPS) di VPS Ubuntu/Debian dengan Docker.
+# Jalankan sebagai user biasa yang punya sudo (bukan root), di VPS:
+#
+#   curl -fsSL https://raw.githubusercontent.com/sanseru/make_by_ai/ccr-7eedc327-qj691w/deploy/setup-vps.sh -o setup-vps.sh
+#   bash setup-vps.sh
+#
+# Aman dijalankan ulang: repo di-update (git pull), .env yang sudah ada tidak ditimpa, data OpcFusion tetap.
+# Variabel opsional: OTLAB_DIR (default ~/otlab), EMU_BRANCH, OF_BRANCH, DOMAIN, EMU_ALLOW_IPS.
+set -euo pipefail
+
+OTLAB_DIR="${OTLAB_DIR:-$HOME/otlab}"
+EMU_REPO="https://github.com/sanseru/make_by_ai.git"
+EMU_BRANCH="${EMU_BRANCH:-ccr-7eedc327-qj691w}"
+OF_REPO="git@github-opcfusion:sanseru/OpcFusion.git"   # repo privat: dibaca lewat deploy key (read-only)
+OF_BRANCH="${OF_BRANCH:-main}"
+DEFAULT_DOMAIN="opfusion.harislukman.my.id"
+
+say() { printf '\n\033[1;36m== %s\033[0m\n' "$*"; }
+SUDO=""; [ "$(id -u)" = 0 ] || SUDO="sudo"
+
+# ---------------------------------------------------------------- 1. paket dasar + Docker
+say "1/7 Docker"
+$SUDO apt-get update -qq
+$SUDO apt-get install -y -qq git curl ca-certificates openssl iproute2 iptables >/dev/null
+if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
+  # Skrip resmi Docker (Docker Engine + compose plugin, open source).
+  curl -fsSL https://get.docker.com | $SUDO sh
+fi
+$SUDO systemctl enable --now docker >/dev/null
+DOCKER="docker"; docker info >/dev/null 2>&1 || DOCKER="$SUDO docker"
+$DOCKER compose version
+
+# ---------------------------------------------------------------- 2. swap (build .NET butuh RAM)
+mem_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+if [ "$mem_mb" -lt 3000 ] && [ "$(swapon --show | wc -l)" -eq 0 ]; then
+  say "2/7 RAM ${mem_mb} MB: membuat swap 2 GB untuk proses build"
+  $SUDO fallocate -l 2G /swapfile && $SUDO chmod 600 /swapfile && $SUDO mkswap /swapfile >/dev/null && $SUDO swapon /swapfile
+  grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' | $SUDO tee -a /etc/fstab >/dev/null
+else
+  say "2/7 RAM ${mem_mb} MB, swap OK"
+fi
+
+# ---------------------------------------------------------------- 3. repo emulator (publik)
+say "3/7 Repo emulator (make_by_ai, branch $EMU_BRANCH)"
+mkdir -p "$OTLAB_DIR"
+if [ -d "$OTLAB_DIR/make_by_ai/.git" ]; then
+  git -C "$OTLAB_DIR/make_by_ai" fetch -q origin "$EMU_BRANCH" && git -C "$OTLAB_DIR/make_by_ai" checkout -q -B "$EMU_BRANCH" FETCH_HEAD
+else
+  git clone -q -b "$EMU_BRANCH" "$EMU_REPO" "$OTLAB_DIR/make_by_ai"
+fi
+
+# ---------------------------------------------------------------- 4. repo OpcFusion (privat, deploy key)
+say "4/7 Repo OpcFusion (privat, branch $OF_BRANCH)"
+KEY="$HOME/.ssh/otlab_opcfusion"
+mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+[ -f "$KEY" ] || ssh-keygen -q -t ed25519 -N "" -C "otlab-vps-deploy-key" -f "$KEY"
+if ! grep -q "Host github-opcfusion" "$HOME/.ssh/config" 2>/dev/null; then
+  printf '\nHost github-opcfusion\n  HostName github.com\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n' "$KEY" >> "$HOME/.ssh/config"
+  chmod 600 "$HOME/.ssh/config"
+fi
+ssh-keyscan -q github.com >> "$HOME/.ssh/known_hosts" 2>/dev/null; sort -u -o "$HOME/.ssh/known_hosts" "$HOME/.ssh/known_hosts"
+until git ls-remote "$OF_REPO" >/dev/null 2>&1; do
+  echo
+  echo "Repo OpcFusion privat. Tambahkan deploy key (read-only) ini di:"
+  echo "  https://github.com/sanseru/OpcFusion/settings/keys/new   (Title: otlab-vps, JANGAN centang write access)"
+  echo
+  cat "$KEY.pub"
+  echo
+  read -r -p "Tekan Enter setelah key ditambahkan... " _ </dev/tty
+done
+if [ -d "$OTLAB_DIR/OpcFusion/.git" ]; then
+  git -C "$OTLAB_DIR/OpcFusion" fetch -q origin "$OF_BRANCH" && git -C "$OTLAB_DIR/OpcFusion" checkout -q -B "$OF_BRANCH" FETCH_HEAD
+else
+  git clone -q -b "$OF_BRANCH" "$OF_REPO" "$OTLAB_DIR/OpcFusion"
+fi
+
+# ---------------------------------------------------------------- 5. .env
+DEPLOY="$OTLAB_DIR/make_by_ai/deploy"
+cd "$DEPLOY"
+if [ ! -f .env ]; then
+  say "5/7 Konfigurasi (.env)"
+  domain="${DOMAIN:-}"
+  [ -n "$domain" ] || read -r -p "Domain web OpcFusion [$DEFAULT_DOMAIN]: " domain </dev/tty
+  domain="${domain:-$DEFAULT_DOMAIN}"
+  allow="${EMU_ALLOW_IPS-}"
+  if [ -z "${EMU_ALLOW_IPS+x}" ]; then
+    echo "Port emulator (502, 102, 4840, 20000, ...) tidak punya login."
+    read -r -p "Batasi ke IP/CIDR tertentu? (pisahkan spasi, kosong = terbuka untuk semua): " allow </dev/tty
+  fi
+  pass="Of-$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 16)"
+  sed -e "s|^DOMAIN=.*|DOMAIN=$domain|" -e "s|^OPCFUSION_ADMIN_PASSWORD=.*|OPCFUSION_ADMIN_PASSWORD=$pass|" \
+      -e "s|^EMU_ALLOW_IPS=.*|EMU_ALLOW_IPS=\"$allow\"|" .env.example > .env
+  chmod 600 .env
+else
+  say "5/7 .env sudah ada, dipakai apa adanya"
+fi
+set -a; . ./.env; set +a
+
+# ---------------------------------------------------------------- 6. firewall
+say "6/7 Firewall"
+$SUDO install -m 755 "$DEPLOY/firewall.sh" /usr/local/sbin/otlab-firewall
+printf 'EMU_ALLOW_IPS="%s"\n' "${EMU_ALLOW_IPS:-}" | $SUDO tee /etc/default/otlab-firewall >/dev/null
+$SUDO tee /etc/systemd/system/otlab-firewall.service >/dev/null <<'UNIT'
+[Unit]
+Description=OT lab: batasi akses port emulator (chain DOCKER-USER)
+After=docker.service
+Requires=docker.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=-/etc/default/otlab-firewall
+ExecStart=/usr/local/sbin/otlab-firewall
+[Install]
+WantedBy=multi-user.target
+UNIT
+$SUDO systemctl daemon-reload
+$SUDO systemctl enable otlab-firewall >/dev/null 2>&1
+$SUDO systemctl restart otlab-firewall
+if command -v ufw >/dev/null && $SUDO ufw status | grep -q "Status: active"; then
+  $SUDO ufw allow 80/tcp >/dev/null; $SUDO ufw allow 443/tcp >/dev/null; $SUDO ufw allow 443/udp >/dev/null
+  echo "ufw aktif: port 80/443 dibuka."
+fi
+
+# ---------------------------------------------------------------- 7. jalankan
+say "7/7 Build & start (build pertama bisa 5-15 menit)"
+$DOCKER compose up -d --build --remove-orphans
+sleep 5
+$DOCKER compose ps --format 'table {{.Service}}\t{{.Status}}'
+
+ip4=$(curl -fsS4 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')
+cat <<INFO
+
+=====================================================================
+ Web OpcFusion : https://$DOMAIN   (record A domain harus ke $ip4)
+ Login pertama : $OPCFUSION_ADMIN_USER / $OPCFUSION_ADMIN_PASSWORD   (wajib ganti saat login pertama)
+                 (password awal ini tersimpan di $DEPLOY/.env)
+ Emulator      : Modbus TCP $ip4:502 | RTU-over-TCP :5021 | OPC UA opc.tcp://$ip4:4840/emulator/
+                 MQTT :1883 | IEC 104 :2404 | IEC 101 :2405 | DNP3 :20000 | EtherNet/IP :44818
+                 MELSEC :5007 | FINS :9600 | S7 :102 | OPC UA server OpcFusion :4841
+ Akses emulator: ${EMU_ALLOW_IPS:-semua IP (tanpa pembatasan)}
+ Log           : cd $DEPLOY && docker compose logs -f opcfusion
+ Update        : bash $0   (jalankan ulang skrip ini)
+=====================================================================
+INFO

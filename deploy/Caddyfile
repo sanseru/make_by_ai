@@ -1,0 +1,8 @@
+# DOMAIN diambil dari .env. Sertifikat Let's Encrypt dibuat & diperpanjang otomatis (port 80 dan 443 harus terbuka).
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy opcfusion:5080 {
+		# Server-Sent Events (nilai live) jangan di-buffer.
+		flush_interval -1
+	}
+}

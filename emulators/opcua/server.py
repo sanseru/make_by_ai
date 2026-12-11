@@ -15,6 +15,7 @@ import logging
 import os
 import sys
 import dataclasses
+import re
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -65,7 +66,13 @@ async def build(args):
     if args.history_db:
         from asyncua.server.history_sql import HistorySQLite
 
-        server.iserver.history_manager.set_storage(_stamped(HistorySQLite)(args.history_db))
+        class SafeSQLite(HistorySQLite):
+            # asyncua >= 2 menolak nama tabel berisi tanda kutip (default: repr(identifier)).
+            def _get_table_name(self, node_id):
+                ident = re.sub(r"[^0-9A-Za-z_.:/-]", "_", str(node_id.Identifier))
+                return f"{node_id.NamespaceIndex}_{ident}"
+
+        server.iserver.history_manager.set_storage(_stamped(SafeSQLite)(args.history_db))
     else:
         server.iserver.history_manager.set_storage(_stamped(HistoryDict)())
     await server.init()
