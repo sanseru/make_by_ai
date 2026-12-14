@@ -163,3 +163,47 @@ def test_s7(server):
     server("s7", "--port", "11102", port=11102)
     out = client("s7-client", "--port", "11102", "write", "Plant.Valve1.Position", "9")
     assert value_of(out, "Plant.Valve1.Position") == "9"
+
+
+def wait_udp_bacnet(port, timeout=15.0):
+    from bacnet.client import Client
+
+    end = time.time() + timeout
+    while time.time() < end:
+        if Client("127.0.0.1", port).who_is(wait=0.3):
+            return
+    raise TimeoutError(f"BACnet port {port} tidak menjawab Who-Is")
+
+
+def test_bacnet(server):
+    server("bacnet", "--port", "47908")
+    wait_udp_bacnet(47908)
+    out = client("bacnet-client", "--port", "47908", "whois")
+    assert "I-Am device 1234" in out
+    out = client("bacnet-client", "--port", "47908", "write", "Plant.Tank1.LevelSetpoint", "42.5", "--priority", "8")
+    assert value_of(out, "Plant.Tank1.LevelSetpoint") == "42.5"
+    out = client("bacnet-client", "--port", "47908", "read", "AV:1", "priority-array")
+    assert "None, 42.5, None" in out
+    out = client("bacnet-client", "--port", "47908", "relinquish", "Plant.Tank1.LevelSetpoint", "--priority", "8")
+    assert value_of(out, "Plant.Tank1.LevelSetpoint") == "75"  # kembali ke relinquish-default
+    out = client("bacnet-client", "--port", "47908", "write", "Plant.Pump1.Start", "1")
+    assert value_of(out, "Plant.Pump1.Start") == "1"
+    out = client("bacnet-client", "--port", "47908")
+    assert float(value_of(out, "Plant.Meter1.Voltage")) > 200
+    r = subprocess.run(RUN + ["bacnet-client", "--port", "47908", "write", "Plant.Tank1.Level", "1"],
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode != 0 and "code=40" in r.stderr  # write-access-denied
+
+
+def test_bacnet_routed_and_cov(server):
+    server("bacnet", "--port", "47909", "--network", "5", "--mac", "7", "--device-id", "77")
+    time.sleep(1.0)
+    out = client("bacnet-client", "--port", "47909", "--dnet", "5", "--dadr", "7", "--device-id", "77", "read", "AI:1")
+    assert "analog-input:1 present-value" in out
+    # tanpa DNET/DADR perangkat di network 5 tidak menjawab
+    r = subprocess.run(RUN + ["bacnet-client", "--port", "47909", "--device-id", "77", "read", "AI:1"],
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode != 0
+    out = client("bacnet-client", "--port", "47909", "--dnet", "5", "--dadr", "7", "--device-id", "77",
+                 "--seconds", "3", "cov", "Plant.Status.Heartbeat")
+    assert int(out.split()[-3]) >= 2  # notifikasi awal + perubahan counter

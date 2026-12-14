@@ -28,6 +28,7 @@ SERVERS = {
     "melsec": ("melsec_mc.server", "Mitsubishi MELSEC MC protocol 3E (TCP 5007)"),
     "fins": ("omron_fins.server", "Omron FINS UDP/TCP (9600)"),
     "s7": ("s7comm.server", "Siemens S7comm (TCP 102)"),
+    "bacnet": ("bacnet.server", "BACnet/IP device (UDP 47808)"),
 }
 CLIENTS = {
     "modbus-client": "modbus.client",
@@ -40,8 +41,9 @@ CLIENTS = {
     "melsec-client": "melsec_mc.client",
     "fins-client": "omron_fins.client",
     "s7-client": "s7comm.client",
+    "bacnet-client": "bacnet.client",
 }
-ALL_DEFAULT = ["modbus", "opcua", "broker", "mqtt", "iec104", "iec101", "dnp3", "enip", "melsec", "fins", "s7"]
+ALL_DEFAULT = ["modbus", "opcua", "broker", "mqtt", "iec104", "iec101", "dnp3", "enip", "melsec", "fins", "s7", "bacnet"]
 
 
 def main():

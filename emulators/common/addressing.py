@@ -158,6 +158,33 @@ def logix_name(t: Tag) -> str:
     return o.get("tag") or t.name.replace(".", "_")
 
 
+# ---------------------------------------------------------------- BACnet/IP
+BACNET_UNITS = {"%": 98, "degC": 62, "bar": 55, "rpm": 104, "h": 71, "V": 5, "A": 3, "kWh": 19, "kW": 48,
+                "Hz": 27, "m3/h": 135, "l/s": 87, "Pa": 53, "kPa": 54, "s": 73, "min": 72}
+
+
+def bacnet_map(db: TagDB) -> List[dict]:
+    """bool read-only -> binary-input, bool writable -> binary-output (commandable)
+    numerik read-only -> analog-input, numerik writable -> analog-value (commandable).
+    Instance berurutan per object type mulai 1; bisa dipaksa `addr: {bacnet: {type: AV, instance: 7}}`."""
+    def kind(t: Tag) -> str:
+        o = (t.addr.get("bacnet") or {}).get("type")
+        if o:
+            return str(o).upper()
+        if t.is_bool:
+            return "BO" if t.writable else "BI"
+        return "AV" if t.writable else "AI"
+
+    groups: Dict[str, List[Tag]] = {}
+    for t in db:
+        groups.setdefault(kind(t), []).append(t)
+    inst: Dict[str, int] = {}
+    for k, tags in groups.items():
+        inst.update(_alloc(tags, "bacnet", "instance", 1, lambda t: 1))
+    return [{"tag": t, "type": kind(t), "instance": inst[t.name],
+             "units": BACNET_UNITS.get(t.unit, 95)} for t in db]
+
+
 def print_maps(db: TagDB) -> None:
     def hdr(title):
         print(f"\n=== {title} ===")
@@ -195,6 +222,10 @@ def print_maps(db: TagDB) -> None:
     hdr("EtherNet/IP (Logix tag)")
     for t in db:
         print(f"  {logix_name(t):<28} {CIP_TYPE[t.type]:<5} {t.name}")
+    hdr("BACnet/IP (device 1234, UDP 47808)")
+    for r in bacnet_map(db):
+        t = r["tag"]
+        print(f"  {r['type']}:{r['instance']:<5} {'RW' if t.writable else 'R ':<3} {t.name}")
     hdr("OPC UA (ns=2)")
     for t in db:
         print(f"  ns=2;s={t.name}")
