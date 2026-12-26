@@ -1,0 +1,90 @@
+/* Gambar stasiun dan kereta sebagai SVG (dilihat dari atas). */
+(function (root) {
+  'use strict';
+  const BK = root.BK;
+  const C = { ink: '#1f2f3a', teal: '#17635f', teal2: '#2b8a83', floor: '#f7ecd6', terra: '#c5533a', terra2: '#a8432e', or: '#f08a24', yel: '#ffc93c', green: '#3fa866', red: '#d9403a', seat: '#3b82a8', lock: '#44525c' };
+
+  const r = (x, y, w, h, q, f, e) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${q}" fill="${f}" ${e || ''}/>`;
+  const T = (x, y, s, t, o) => {
+    o = Object.assign({ a: 'middle', c: '#fff', w: 900 }, o);
+    return `<text x="${x}" y="${y}" font-size="${s}" font-family="Nunito" font-weight="${o.w}" fill="${o.c}" text-anchor="${o.a}">${t}</text>`;
+  };
+  const defs = `<defs>
+<pattern id="kawung" width="26" height="26" patternUnits="userSpaceOnUse"><rect width="26" height="26" fill="#f0dfbf"/><g fill="#dcc193"><ellipse cx="6.5" cy="6.5" rx="6.6" ry="3" transform="rotate(45 6.5 6.5)"/><ellipse cx="19.5" cy="6.5" rx="6.6" ry="3" transform="rotate(-45 19.5 6.5)"/><ellipse cx="6.5" cy="19.5" rx="6.6" ry="3" transform="rotate(-45 6.5 19.5)"/><ellipse cx="19.5" cy="19.5" rx="6.6" ry="3" transform="rotate(45 19.5 19.5)"/></g></pattern>
+<pattern id="tile" width="20" height="20" patternUnits="userSpaceOnUse"><rect width="20" height="20" fill="${C.floor}"/><path d="M20 0H0V20" fill="none" stroke="#ead9b8"/></pattern>
+<pattern id="roof" width="12" height="16" patternUnits="userSpaceOnUse"><rect width="12" height="16" fill="${C.terra}"/><path d="M0 8Q6 16 12 8M-6 16Q0 24 6 16M6 0Q12 8 18 0M-6 0Q0 8 6 0" fill="none" stroke="${C.terra2}" stroke-width="1.6"/></pattern>
+<pattern id="sleep" width="16" height="16" patternUnits="userSpaceOnUse"><rect width="16" height="16" fill="#a59b8b"/><rect x="4" width="7" height="16" fill="#6e5a49"/></pattern></defs>`;
+
+  const wall = (x, y, w, h, f) => r(x, y, w, h, 7, f || 'url(#tile)', `stroke="${C.teal}" stroke-width="4"`);
+  const label = (x, y, w, t) => r(x, y, w, 15, 7.5, C.teal) + T(x + w / 2, y + 11, 9.5, t);
+  const gap = (x, y, w, h) => r(x, y, w, h, 0, '#f3e4c6');
+  const plant = (x, y, k) => `<g transform="translate(${x} ${y}) scale(${k || 1})"><circle r="8" fill="#b8653f"/>${[0, 60, 120, 180, 240, 300].map(a => `<ellipse cx="6" rx="6.5" ry="2.8" fill="#4f9d5b" transform="rotate(${a})"/>`).join('')}<circle r="2.4" fill="#2f7a42"/></g>`;
+  const seat = (x, y, s, f) => r(x - s / 2, y - s * 0.46, s, s * 0.92, s * 0.24, f);
+  const staff = (x, y) => `<ellipse cx="${x}" cy="${y}" rx="7.6" ry="4.8" fill="${C.teal}"/><circle cx="${x}" cy="${y}" r="4.1" fill="${C.red}"/>`;
+  const padlock = (x, y) => `<g transform="translate(${x} ${y})"><path d="M-6 -4V-9A6 6 0 0 1 6 -9V-4" fill="none" stroke="#fff" stroke-width="3.2"/><rect x="-10" y="-5" width="20" height="16" rx="4" fill="#fff"/><circle cy="2.5" r="2.6" fill="${C.lock}"/></g>`;
+  const locked = (x, y, w, h, t, price) => r(x, y, w, h, 7, C.lock, `stroke="${C.teal}" stroke-width="4"`) + T(x + w / 2, y + 21, 11, t, { c: '#dbe3e7' }) + padlock(x + w / 2, y + h / 2 + 2)
+    + (price ? r(x + w / 2 - 34, y + h - 27, 68, 19, 9.5, C.or) + T(x + w / 2, y + h - 13.5, 11, price) : T(x + w / 2, y + h - 14, 10.5, 'Tahap berikutnya', { c: '#b4c0c7', w: 700 }));
+  const ghost = (x, y, w, h) => r(x, y, w, h, 4, 'none', 'stroke="#c9b48a" stroke-width="1.8" stroke-dasharray="4 3"');
+
+  function station(g) {
+    const G = BK.GEO, nk = g.count('cetak'), nd = g.count('periksa'), nl = g.count('gate');
+    let s = r(-400, -300, 1340, 1500, 0, '#a9cb86');
+    for (const y of [-34, 78]) s += r(-400, y - 26, 1340, 52, 0, 'url(#sleep)') + r(-400, y - 15, 1340, 4, 0, '#e3e7ea') + r(-400, y + 11, 1340, 4, 0, '#e3e7ea');
+    // peron
+    s += r(-400, 136, 1340, 110, 0, '#d8d0c0') + r(-400, 138, 1340, 5, 0, C.yel);
+    for (let i = -5; i < 13; i++) s += r(i * 72 + 4, 148, 1.5, 94, 0, '#c4baa6');
+    s += r(4, 222, 40, 12, 4, '#8a5a36') + r(488, 222, 44, 12, 4, '#8a5a36') + plant(28, 204) + plant(512, 204);
+    // gedung
+    s += r(16, 256, 508, 412, 14, C.ink, 'opacity=".25"') + r(14, 252, 512, 412, 14, 'url(#roof)') + r(26, 264, 488, 390, 8, C.floor);
+    s += locked(30, 268, 112, 130, 'Ruang VIP');
+    s += wall(150, 268, 240, 130);
+    BK.HALL_SEATS.forEach((p, i) => { s += i < g.hallCap() ? seat(p[0], p[1], 17, '#5aa7a0') : ''; });
+    // gate
+    s += gap(222, 244, 96, 34);
+    for (let i = 0; i < 3; i++) s += i < nl ? r(G.lane[i] - 10, 258, 4, 18, 2, C.ink) + r(G.lane[i] + 6, 258, 4, 18, 2, C.ink) : '';
+    // kios
+    if (g.lv.kopi) {
+      s += wall(398, 268, 112, 130, '#f6e1c3') + gap(388, 330, 12, 30) + r(410, 284, 88, 16, 4, '#9b6237') + r(416, 287, 14, 9, 2, '#f4d58a') + r(434, 287, 14, 9, 2, '#e8a35d') + r(476, 285, 14, 12, 3, '#39444c') + staff(456, 278)
+        + `<circle cx="428" cy="366" r="9" fill="#c98b56"/><circle cx="478" cy="366" r="9" fill="#c98b56"/><circle cx="430" cy="365" r="3.2" fill="#fff"/><circle cx="480" cy="365" r="3.2" fill="#fff"/>` + label(414, 379, 80, 'Kopi &amp; roti');
+    } else s += locked(398, 268, 112, 130, 'Kopi &amp; roti', 'Rp ' + BK.fmt(g.cost('kopi')));
+    // cetak
+    s += wall(30, 406, 140, 126) + gap(84, 526, 32, 20) + gap(164, 492, 20, 26);
+    for (let i = 0; i < 3; i++) s += i < nk ? r(G.kiosk[i] - 10, 414, 20, 24, 4, C.or) + r(G.kiosk[i] - 7, 417, 14, 11, 2, '#d8f1f5') + r(G.kiosk[i] - 5, 431, 10, 3, 1, '#fff') : ghost(G.kiosk[i] - 10, 414, 20, 24);
+    // periksa
+    s += wall(178, 406, 184, 126, '#fbe9dc') + gap(164, 492, 20, 26) + gap(255, 394, 30, 20);
+    for (let i = 0; i < 3; i++) { const x = G.desk[i]; s += i < nd ? staff(x, 419) + r(x - 15, 424, 30, 11, 3, '#9b6237') + r(x - 6, 426, 12, 6, 1.5, '#2b3a44') : ghost(x - 15, 420, 30, 14); }
+    s += locked(370, 406, 140, 126, 'Pindai wajah');
+    // lobi
+    s += wall(30, 540, 332, 110, 'url(#kawung)') + gap(84, 530, 32, 14) + plant(46, 634) + plant(346, 556);
+    s += locked(370, 540, 140, 110, 'Oleh-oleh');
+    s += gap(246, 640, 48, 26);
+    // jalan
+    s += r(-400, 682, 1340, 52, 0, '#5d6872');
+    for (let i = -5; i < 12; i++) s += r(i * 84 + 10, 724, 44, 3, 1.5, '#fff', 'opacity=".7"');
+    s += [0, 1, 2, 3, 4].map(i => r(246 + i * 11, 684, 6, 36, 1, '#fff')).join('');
+    s += r(54, 688, 70, 24, 7, '#2f9e6e') + r(68, 692, 38, 16, 4, '#d8f1f5') + r(402, 688, 54, 23, 7, '#e9eef0') + r(414, 692, 28, 15, 4, '#6a8a99');
+    return defs + s;
+  }
+
+  // Tulisan di atas penumpang supaya selalu terbaca.
+  function labels() {
+    return label(156, 380, 74, 'Ruang tunggu') + label(38, 512, 40, 'Cetak') + label(290, 512, 66, 'Periksa tiket') + label(300, 630, 56, 'Lobi')
+      + r(222, 240, 96, 18, 5, C.teal) + T(270, 253, 10.5, 'GATE PERON') + r(222, 652, 96, 18, 5, C.teal) + T(270, 665, 10.5, 'PINTU MASUK');
+  }
+
+  function train(cars) {
+    const G = BK.GEO, y = G.carY, h = G.carH;
+    let s = `<g transform="translate(-44 ${y})">` + r(0, 4, 102, h, 16, C.ink, 'opacity=".25"')
+      + `<path d="M102 0H26Q0 0 0 ${h / 2}Q0 ${h} 26 ${h}H102z" fill="${C.teal}"/><path d="M20 14Q8 ${h / 2} 20 ${h - 14}L30 ${h - 20}V20z" fill="#bfe3ea"/>` + r(38, 0, 7, h, 0, C.or) + r(56, 14, 36, h - 28, 6, C.teal2)
+      + [0, 1, 2].map(i => r(63 + i * 9, 22, 4, h - 44, 2, '#0f4a47')).join('') + '</g>';
+    for (let i = 0; i < cars; i++) {
+      const x = G.carX(i), w = G.carW;
+      s += r(x - 5, y + h / 2 - 6, 7, 12, 2, '#39444c') + r(x, y + 4, w, h, 9, C.ink, 'opacity=".25"') + r(x, y, w, h, 9, '#f4f7f8') + r(x, y, w, 6, 3, C.or) + r(x, y + h - 6, w, 6, 3, C.or) + r(x + 5, y + 8, w - 10, h - 16, 5, '#e6d3b1');
+      for (let k = 0; k < BK.CAR_SEATS; k++) { const p = BK.carSeat(k); s += seat(x + p[0], y + p[1], 17.5, C.seat) + r(x + p[0] + 5, y + p[1] - 7, 3.4, 14, 1.6, '#2a6180'); }
+      for (const d of [15, 141]) s += r(x + d - 11, y + h - 8, 22, 9, 2, C.yel);
+    }
+    return s;
+  }
+
+  root.ART = { C, station, labels, train };
+})(self);

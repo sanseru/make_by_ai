@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- boarding pass -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M27,38 h54 a4,4 0 0,1 4,4 v7 a5,5 0 0,0 0,10 v7 a4,4 0 0,1 -4,4 h-54 a4,4 0 0,1 -4,-4 v-7 a5,5 0 0,0 0,-10 v-7 a4,4 0 0,1 4,-4 Z" />
+    <path android:fillColor="#FFE4DAC6" android:pathData="M66,42 h2 v5 h-2 Z M66,51.5 h2 v5 h-2 Z M66,61 h2 v5 h-2 Z" />
+    <!-- kereta -->
+    <path android:fillColor="#FF17635F" android:pathData="M33,46 a4,4 0 0,1 4,-4 h16 a4,4 0 0,1 4,4 v13 a4,4 0 0,1 -4,4 h-16 a4,4 0 0,1 -4,-4 Z" />
+    <path android:fillColor="#FFBFE3EA" android:pathData="M36.5,46 h17 v7 h-17 Z" />
+    <path android:fillColor="#FFFFC93C" android:pathData="M37,58 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0 M49,58 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" />
+    <path android:fillColor="#FF17635F" android:pathData="M36,64 h3 l-2,3 h-3 Z M51,64 h3 l2,3 h-3 Z" />
+    <!-- kode batang -->
+    <path android:fillColor="#FF1F2F3A" android:pathData="M72,44 h7 v2 h-7 Z M72,48 h7 v3.5 h-7 Z M72,53.5 h7 v1.5 h-7 Z M72,57 h7 v3 h-7 Z M72,62 h7 v2 h-7 Z" />
+</vector>
