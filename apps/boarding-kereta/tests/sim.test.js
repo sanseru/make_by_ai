@@ -18,19 +18,22 @@ function checkConsistent(g) {
   g.cetak.forEach(q => q.forEach(p => add(p, 'cetak')));
   g.periksa.forEach(q => q.forEach(p => add(p, 'periksa')));
   g.hall.forEach(p => add(p, 'tunggu'));
+  g.vip.forEach(p => add(p, 'tunggu'));
+  g.scan.forEach(q => q.forEach(p => add(p, 'pindai')));
   g.gate.forEach(p => add(p, 'gate'));
   g.lanes.forEach(p => add(p, 'gate'));
   g.doors.forEach(q => q.forEach(p => add(p, 'pintu')));
   g.carSeats.forEach(c => c.forEach(p => add(p, 'kereta')));
   g.leaving.forEach(p => add(p, 'berangkat'));
   for (const p of g.people) {
-    if (p.state === 'pulang') continue;
+    if (p.state === 'pulang' || p.state === 'belanja') continue;
     const w = p.state === 'jajan' ? 'tunggu' : p.state;
     assert.strictEqual(seen.get(p.id), w, `penumpang ${p.id} berstatus ${p.state}`);
     seen.delete(p.id);
   }
   assert.strictEqual(seen.size, 0, 'ada penumpang yang tidak lagi terdaftar');
-  assert(g.money >= 0 && isFinite(g.money), 'uang tidak sah');
+  assert(isFinite(g.money), 'uang tidak sah');
+  if (!g.risk) assert(g.money >= 0, 'mode tanpa bangkrut tidak boleh minus');
   assert(g.sat >= 0 && g.sat <= 1, 'kepuasan di luar 0..1');
 }
 
@@ -59,33 +62,37 @@ test('tanpa upgrade, kereta tetap berangkat dan penumpang terangkut', () => {
 test('data penumpang konsisten, termasuk saat antrean digeser acak', () => {
   for (let seed = 1; seed <= 4; seed++) {
     const g = new BK.Game(null, seed);
-    g.money = 5e5;
+    g.money = seed % 2 ? 5e6 : 5e5;
+    g.setRisk(false);
+    const ids = Object.keys(BK.UPGRADES);
     play(g, 25, {
       each: (x, t) => {
         x.redirect(Math.floor(x.rand() * 6), Math.floor(x.rand() * 6));
         if (t % 41 === 0) x.hold();
         if (t % 97 === 0) x.departNow();
+        if (t % 23 === 0) x.sell(ids[Math.floor(x.rand() * ids.length)]);
+        if (t % 29 === 0) x.buy(ids[Math.floor(x.rand() * ids.length)]);
         checkConsistent(x);
       },
     });
   }
 });
 
-test('tempo: gerbong ke-2 di menit 6-14 dan ke-3 sebelum menit 26', () => {
+test('tempo: gerbong ke-2 di menit 6-14 dan ke-3 sebelum menit 30', () => {
   for (let seed = 1; seed <= 6; seed++) {
     const g = new BK.Game(null, seed);
     g.auto = true;
-    const { cars } = play(g, 26);
+    const { cars } = play(g, 30);
     assert(cars[1] >= 6 && cars[1] <= 14, `seed ${seed}: gerbong 2 di menit ${cars[1]}`);
-    assert(cars[2] <= 26, `seed ${seed}: gerbong 3 di menit ${cars[2]}`);
+    assert(cars[2] <= 30, `seed ${seed}: gerbong 3 di menit ${cars[2]}`);
   }
 });
 
 test('upgrade titik macet menambah kapasitas tahap itu', () => {
   const g = new BK.Game(null, 2);
   g.money = 1e9;
-  for (const id of ['cetak_v', 'periksa_n', 'gate_v', 'naik_v', 'gerbong', 'tunggu', 'promo']) {
-    const k = id.split('_')[0], a = g.capacities()[k];
+  for (const id of ['cetak', 'periksa', 'gate', 'gerbong', 'tunggu', 'promo']) {
+    const k = id, a = g.capacities()[k];
     assert(g.buy(id));
     assert(g.capacities()[k] > a, id);
   }
@@ -101,6 +108,7 @@ test('beli ditolak bila uang kurang atau sudah maksimal', () => {
   assert.strictEqual(g.lv.gerbong, BK.MAX_CARS - 1);
   for (const id in BK.UPGRADES) while (g.buy(id));
   assert.strictEqual(g.suggest(), null);
+  play(g, 10, { each: checkConsistent });
 });
 
 test('tahan 2 kali masih tepat waktu, tahan 3 kali dihitung telat', () => {
@@ -120,10 +128,12 @@ test('bonus kereta penuh: 25% atur sendiri, 10% santai', () => {
     g.auto = auto;
     while (!g.boarding()) g.update(0.5);
     for (let i = 0; i < 18; i++) g.carSeats[0][i] = { wait: 0, state: 'kereta', path: [], x: 0, y: 0 };
-    g.mission = BK.MISSIONS.length;
-    const m = g.money;
+    const m = g.money, missions = g.mission;
     g.departNow();
-    assert.strictEqual(g.money - m, Math.round(18 * BK.FARE * (auto ? 1.1 : 1.25)));
+    const r = g.report, reward = [0, 1].slice(0, g.mission - missions).length ? 5000 : 0;
+    assert.strictEqual(r.ticket, Math.round(18 * BK.FARE * (auto ? 1.1 : 1.25)));
+    assert.strictEqual(r.profit, r.ticket + r.shop - r.wages - r.run - r.refund);
+    assert.strictEqual(g.money - m, r.profit + reward);
   }
 });
 
@@ -143,10 +153,99 @@ test('simpan dan muat mengembalikan kemajuan; data rusak tidak membuat game mace
   const s = JSON.parse(JSON.stringify(g.save()));
   const h = new BK.Game(s, 8);
   assert.deepStrictEqual(h.save(), s);
-  for (const bad of [{ v: 1, money: 'x', lv: { promo: -5, gerbong: 99 }, recent: 3 }, { v: 1 }, 5, 'x']) {
+  for (const bad of [{ v: 1, money: 'x', lv: { promo: -5, gerbong: 99 }, recent: 3 }, { v: 1 }, { v: 2, stats: 4, lv: 7, mBase: 'x', mission: 'y' }, 5, 'x']) {
     const b = new BK.Game(bad, 9);
     play(b, 3);
     checkConsistent(b);
+  }
+});
+
+test('seimbang: di level yang sama, tidak ada tahap yang jauh lebih lambat', () => {
+  for (const l of [1, 5, 6, 10, 11, 15]) {
+    const g = new BK.Game(null, 1);
+    for (const k of BK.TRACKS) g.lv[k] = l;
+    const c = g.capacities(), v = BK.TRACKS.map(k => c[k]);
+    assert(Math.max(...v) / Math.min(...v) < 1.1, `level ${l}: ${v}`);
+    for (const k of ['cetak', 'periksa']) assert(g.svc(k) > 3 && g.svc(k) < 7.5, `level ${l} ${k}: ${g.svc(k)} detik`);
+  }
+});
+
+test('stasiun seimbang selevel memang mengisi kereta sesuai kapasitasnya', () => {
+  for (const [l, cars] of [[5, 1], [10, 2], [14, 3]]) {
+    const g = new BK.Game(null, 3);
+    g.auto = true;
+    for (const k of BK.TRACKS) g.lv[k] = l;
+    g.lv.gerbong = cars - 1; g.cars = cars;
+    const { depart } = play(g, 24, { buy: false });
+    const n = depart.slice(3).map(e => e.n), avg = n.reduce((a, b) => a + b, 0) / n.length;
+    assert(avg >= cars * 20 * 0.88, `level ${l}: rata-rata ${avg} dari ${cars * 20}`);
+    assert(depart.slice(3).every(e => e.profit > 0), 'seharusnya laba');
+  }
+});
+
+test('tidak membeli apa pun tidak membuat bangkrut', () => {
+  for (let seed = 1; seed <= 4; seed++) {
+    const g = new BK.Game(null, seed);
+    play(g, 60, { buy: false });
+    assert(!g.bankrupt && g.money > 0);
+  }
+});
+
+test('mengikuti saran tidak pernah bangkrut', () => {
+  for (let seed = 1; seed <= 6; seed++) {
+    const g = new BK.Game(null, seed);
+    play(g, 60);
+    assert(!g.bankrupt, 'seed ' + seed);
+  }
+});
+
+function lopsided(risk) { // tiga gerbong dan promo besar, tetapi ruang lain masih level 1
+  const g = new BK.Game(null, 2);
+  g.setRisk(risk);
+  g.lv.gerbong = 2; g.lv.promo = 10;
+  return g;
+}
+test('stasiun timpang jatuh ke utang lalu bangkrut setelah 3 kereta', () => {
+  const g = lopsided(true);
+  const seen = [];
+  for (let i = 0; i < 3600 && !g.bankrupt; i++) { g.update(0.5); for (const e of g.drain()) if (e.type === 'debt') seen.push(e.left); }
+  assert(g.bankrupt);
+  assert.deepStrictEqual(seen, [3, 2, 1]);
+  const t = g.time; g.update(5);
+  assert.strictEqual(g.time, t, 'permainan berhenti saat bangkrut');
+  assert(new BK.Game(JSON.parse(JSON.stringify(g.save())), 1).bankrupt, 'status bangkrut ikut tersimpan');
+  assert(g.rescue());
+  assert(!g.bankrupt && g.money === 30000 && g.lv.gerbong === 1);
+  play(g, 10, { each: checkConsistent });
+  g.bankrupt = true;
+  assert.strictEqual(g.rescue(), false, 'bantuan hanya sekali');
+});
+test('dengan bangkrut dimatikan, uang berhenti di nol', () => {
+  const g = lopsided(false);
+  play(g, 20, { buy: false, each: checkConsistent });
+  assert(!g.bankrupt);
+});
+
+test('simpanan v0.1 berubah ke level setara', () => {
+  const old = { v: 1, money: 58500, sat: 0.98, lv: { promo: 11, cetak_n: 2, cetak_v: 13, periksa_n: 2, periksa_v: 10, gerbong: 2, naik_v: 9, gate_v: 8, gate_n: 2, tunggu: 4, kopi: 5 }, stats: { trains: 30, pax: 900, bought: 60, full: 10, streak: 4, bestStreak: 9, bestLoad: 60, late: 0 }, mission: 8 };
+  const g = new BK.Game(old, 1);
+  assert.strictEqual(g.money, 58500);
+  assert.strictEqual(g.lv.gerbong, 2);
+  assert.strictEqual(g.lv.kopi, 5);
+  for (const k of BK.TRACKS) assert(g.lv[k] >= 9, `${k} level ${g.lv[k]}`);
+  play(g, 30, { buy: false, each: checkConsistent });
+  assert(!g.bankrupt && g.stats.profit > 0, 'laba ' + g.stats.profit);
+});
+
+test('misi terus tersedia setelah daftar tetap habis', () => {
+  const g = new BK.Game(null, 4);
+  g.mission = BK.MISSIONS.length; g.rebase();
+  for (let i = 0; i < 30; i++) {
+    const m = BK.missionAt(g.mission);
+    assert(m.text && m.reward > 0 && m.val(g) < m.goal);
+    g.stats.pax += 1e4; g.stats.full += 100; g.stats.profit += 1e8;
+    const before = g.mission; g.checkMission();
+    assert.strictEqual(g.mission, before + 1);
   }
 });
 

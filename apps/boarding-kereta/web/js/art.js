@@ -27,7 +27,7 @@
   const ghost = (x, y, w, h) => r(x, y, w, h, 4, 'none', 'stroke="#c9b48a" stroke-width="1.8" stroke-dasharray="4 3"');
 
   function station(g) {
-    const G = BK.GEO, nk = g.count('cetak'), nd = g.count('periksa'), nl = g.count('gate');
+    const G = BK.GEO, ns = Math.min(3, g.lv.pindai), nk = g.count('cetak'), nd = g.count('periksa'), nl = g.count('gate');
     let s = r(-400, -300, 1340, 1500, 0, '#a9cb86');
     for (const y of [-34, 78]) s += r(-400, y - 26, 1340, 52, 0, 'url(#sleep)') + r(-400, y - 15, 1340, 4, 0, '#e3e7ea') + r(-400, y + 11, 1340, 4, 0, '#e3e7ea');
     // peron
@@ -36,9 +36,15 @@
     s += r(4, 222, 40, 12, 4, '#8a5a36') + r(488, 222, 44, 12, 4, '#8a5a36') + plant(28, 204) + plant(512, 204);
     // gedung
     s += r(16, 256, 508, 412, 14, C.ink, 'opacity=".25"') + r(14, 252, 512, 412, 14, 'url(#roof)') + r(26, 264, 488, 390, 8, C.floor);
-    s += locked(30, 268, 112, 130, 'Ruang VIP');
+    const price = k => 'Rp ' + BK.fmt(g.cost(k));
+    if (g.lv.vip) {
+      s += wall(30, 268, 112, 130, '#ead9ec') + r(36, 274, 100, 16, 4, '#7a5a8c');
+      BK.VIP_SEATS.forEach((p, i) => { if (i < g.vipSeats()) s += seat(p[0], p[1], 19, '#8d5fa6'); });
+      s += plant(122, 344);
+    } else s += locked(30, 268, 112, 130, 'Ruang VIP', price('vip'));
     s += wall(150, 268, 240, 130);
     BK.HALL_SEATS.forEach((p, i) => { s += i < g.hallCap() ? seat(p[0], p[1], 17, '#5aa7a0') : ''; });
+    if (g.lv.vip) s += gap(136, 334, 20, 26);
     // gate
     s += gap(222, 244, 96, 34);
     for (let i = 0; i < 3; i++) s += i < nl ? r(G.lane[i] - 10, 258, 4, 18, 2, C.ink) + r(G.lane[i] + 6, 258, 4, 18, 2, C.ink) : '';
@@ -46,17 +52,26 @@
     if (g.lv.kopi) {
       s += wall(398, 268, 112, 130, '#f6e1c3') + gap(388, 330, 12, 30) + r(410, 284, 88, 16, 4, '#9b6237') + r(416, 287, 14, 9, 2, '#f4d58a') + r(434, 287, 14, 9, 2, '#e8a35d') + r(476, 285, 14, 12, 3, '#39444c') + staff(456, 278)
         + `<circle cx="428" cy="366" r="9" fill="#c98b56"/><circle cx="478" cy="366" r="9" fill="#c98b56"/><circle cx="430" cy="365" r="3.2" fill="#fff"/><circle cx="480" cy="365" r="3.2" fill="#fff"/>` + label(414, 379, 80, 'Kopi &amp; roti');
-    } else s += locked(398, 268, 112, 130, 'Kopi &amp; roti', 'Rp ' + BK.fmt(g.cost('kopi')));
+    } else s += locked(398, 268, 112, 130, 'Kopi &amp; roti', price('kopi'));
     // cetak
     s += wall(30, 406, 140, 126) + gap(84, 526, 32, 20) + gap(164, 492, 20, 26);
     for (let i = 0; i < 3; i++) s += i < nk ? r(G.kiosk[i] - 10, 414, 20, 24, 4, C.or) + r(G.kiosk[i] - 7, 417, 14, 11, 2, '#d8f1f5') + r(G.kiosk[i] - 5, 431, 10, 3, 1, '#fff') : ghost(G.kiosk[i] - 10, 414, 20, 24);
     // periksa
     s += wall(178, 406, 184, 126, '#fbe9dc') + gap(164, 492, 20, 26) + gap(255, 394, 30, 20);
     for (let i = 0; i < 3; i++) { const x = G.desk[i]; s += i < nd ? staff(x, 419) + r(x - 15, 424, 30, 11, 3, '#9b6237') + r(x - 6, 426, 12, 6, 1.5, '#2b3a44') : ghost(x - 15, 420, 30, 14); }
-    s += locked(370, 406, 140, 126, 'Pindai wajah');
+    if (ns) {
+      s += wall(370, 406, 140, 126, '#dcebf0');
+      for (let i = 0; i < 3; i++) { const x = G.scan[i]; s += i < ns ? r(x - 11, 418, 22, 20, 5, '#2b6f8a') + `<circle cx="${x}" cy="427" r="6" fill="#bfe3ea"/><circle cx="${x}" cy="427" r="2.6" fill="${C.ink}"/>` : ghost(x - 11, 418, 22, 20); }
+      s += gap(372, 392, 16, 22) + gap(356, 504, 20, 26);
+    } else s += locked(370, 406, 140, 126, 'Pindai wajah', price('pindai'));
     // lobi
     s += wall(30, 540, 332, 110, 'url(#kawung)') + gap(84, 530, 32, 14) + plant(46, 634) + plant(346, 556);
-    s += locked(370, 540, 140, 110, 'Oleh-oleh');
+    if (ns) s += gap(318, 526, 24, 20);
+    if (g.lv.oleh) {
+      s += wall(370, 540, 140, 110, '#f3e6c0') + gap(356, 584, 20, 28) + r(392, 556, 104, 16, 4, '#9b6237') + staff(444, 551);
+      ['#c5533a', '#3fa866', '#ffc93c', '#2e86ab', '#d96c9f'].forEach((c, i) => { s += r(398 + i * 19, 559, 13, 10, 2, c); });
+      s += r(398, 620, 40, 12, 3, '#9b6237') + r(456, 620, 40, 12, 3, '#9b6237') + r(402, 622, 9, 8, 2, '#c5533a') + r(415, 622, 9, 8, 2, '#ffc93c') + r(460, 622, 9, 8, 2, '#3fa866') + r(473, 622, 9, 8, 2, '#2e86ab');
+    } else s += locked(370, 540, 140, 110, 'Oleh-oleh', price('oleh'));
     s += gap(246, 640, 48, 26);
     // jalan
     s += r(-400, 682, 1340, 52, 0, '#5d6872');
@@ -67,12 +82,15 @@
   }
 
   // Tulisan di atas penumpang supaya selalu terbaca.
-  function labels() {
-    return label(156, 380, 74, 'Ruang tunggu') + label(38, 512, 40, 'Cetak') + label(290, 512, 66, 'Periksa tiket') + label(300, 630, 56, 'Lobi')
+  function labels(g) {
+    return (g.lv.vip ? label(38, 380, 56, 'Ruang VIP') : '') + (g.lv.pindai ? label(434, 512, 70, 'Pindai wajah') : '') + (g.lv.oleh ? label(446, 634, 58, 'Oleh-oleh') : '')
+      + label(156, 380, 74, 'Ruang tunggu') + label(38, 512, 40, 'Cetak') + label(290, 512, 66, 'Periksa tiket') + label(300, 630, 56, 'Lobi')
       + r(222, 240, 96, 18, 5, C.teal) + T(270, 253, 10.5, 'GATE PERON') + r(222, 652, 96, 18, 5, C.teal) + T(270, 665, 10.5, 'PINTU MASUK');
   }
 
-  function train(cars) {
+  // Warna kursi per kelas: Ekonomi, Ekonomi Premium, Bisnis, Eksekutif, Luxury
+  const SEATS = [['#3b82a8', '#2a6180'], ['#2f9e8a', '#1f7566'], ['#b8653f', '#8f4a2a'], ['#7a4f9a', '#5a3874'], ['#c79a2b', '#96711a']];
+  function train(cars, cls) {
     const G = BK.GEO, y = G.carY, h = G.carH;
     let s = `<g transform="translate(-44 ${y})">` + r(0, 4, 102, h, 16, C.ink, 'opacity=".25"')
       + `<path d="M102 0H26Q0 0 0 ${h / 2}Q0 ${h} 26 ${h}H102z" fill="${C.teal}"/><path d="M20 14Q8 ${h / 2} 20 ${h - 14}L30 ${h - 20}V20z" fill="#bfe3ea"/>` + r(38, 0, 7, h, 0, C.or) + r(56, 14, 36, h - 28, 6, C.teal2)
@@ -80,7 +98,7 @@
     for (let i = 0; i < cars; i++) {
       const x = G.carX(i), w = G.carW;
       s += r(x - 5, y + h / 2 - 6, 7, 12, 2, '#39444c') + r(x, y + 4, w, h, 9, C.ink, 'opacity=".25"') + r(x, y, w, h, 9, '#f4f7f8') + r(x, y, w, 6, 3, C.or) + r(x, y + h - 6, w, 6, 3, C.or) + r(x + 5, y + 8, w - 10, h - 16, 5, '#e6d3b1');
-      for (let k = 0; k < BK.CAR_SEATS; k++) { const p = BK.carSeat(k); s += seat(x + p[0], y + p[1], 17.5, C.seat) + r(x + p[0] + 5, y + p[1] - 7, 3.4, 14, 1.6, '#2a6180'); }
+      for (let k = 0; k < BK.CAR_SEATS; k++) { const p = BK.carSeat(k); s += seat(x + p[0], y + p[1], 17.5, SEATS[cls][0]) + r(x + p[0] + 5, y + p[1] - 7, 3.4, 14, 1.6, SEATS[cls][1]); }
       for (const d of [15, 141]) s += r(x + d - 11, y + h - 8, 22, 9, 2, C.yel);
     }
     return s;

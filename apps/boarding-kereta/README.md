@@ -2,7 +2,7 @@
 
 Game Android tentang melancarkan boarding di stasiun kereta: penumpang mencetak boarding pass, diperiksa tiketnya,
 menunggu, lewat gate, lalu naik. Kereta yang berangkat penuh dan tepat waktu memberi uang paling banyak.
-Ini prototipe (tahap 1): satu stasiun, satu jalur, sampai tiga gerbong.
+Versi 0.2: satu stasiun, satu jalur, sampai tiga gerbong, dengan ruang tambahan, biaya operasional, dan risiko bangkrut.
 
 ## Cara main
 1. Ruang dengan antrean panjang diberi bingkai merah. Kartu berbingkai oranye adalah upgrade yang paling membantu.
@@ -14,10 +14,17 @@ Ini prototipe (tahap 1): satu stasiun, satu jalur, sampai tiga gerbong.
 Mode **Santai** membagi penumpang ke pintu secara otomatis, dengan bonus kereta penuh 10%, bukan 25%.
 
 ## Logika
-- Kapasitas tahap = jumlah meja × 60 ÷ detik layanan. Detik layanan = detik awal × 0,95^level.
+- **Seimbang:** semua tahap (promo, cetak, periksa, ruang tunggu, gate) memakai tabel kapasitas yang sama, dalam satuan
+  orang per kereta (`CAP` di `sim.js`). Level yang sama berarti seimbang. Meja ke-2 dibuka di level 6, ke-3 di level 11.
+- **Laba** = tiket + kios − gaji ruang − biaya gerbong − ganti rugi. Gaji mengikuti kapasitas ruang, jadi ruang yang
+  terlalu besar atau gerbong kosong membuat rugi.
+- **Bangkrut:** uang minus harus lunas dalam 3 keberangkatan. Kalau tidak, pemain memilih bantuan pusat (sekali saja) atau
+  mulai dari awal. Bisa dimatikan di menu; di mode Santai awalnya mati.
+- **Hemat:** level ruang bisa diturunkan dari laporan laba, dengan 40% harga kembali.
 - Penumpang sabar mengantre 60 detik, lalu kuning, merah (90 detik), dan pulang (120 detik).
-- Pendapatan = penumpang × Rp 2.500 × bonus penuh (≥ 90% kursi). Kepuasan menentukan jumlah penumpang baru.
-- `Game.suggest()` mencari tahap dengan kapasitas terkecil per putaran 90 detik, lalu upgrade termurah untuk tahap itu.
+- **Pindai wajah** melewati cetak dan periksa; 8% gagal dan tetap harus diperiksa. **VIP** membayar tiket 3×.
+- `Game.suggest()` memilih tahap terlemah, lalu gerbong, lalu ruang tambahan.
+- Simpanan v0.1 diubah otomatis ke level setara (`fromV1`).
 
 ## Struktur
 | Path | Isi |
