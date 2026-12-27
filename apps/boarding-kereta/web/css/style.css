@@ -29,9 +29,13 @@ button.stat { text-align: left; color: #fff; align-self: stretch; border-bottom:
 #stage { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #a9cb86; touch-action: none; }
 #cam, #cam2 { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 #cam2 { pointer-events: none; }
-#bg, #labels { position: absolute; left: -400px; top: -300px; }
+#bg, #labels { position: absolute; left: -400px; top: -1000px; overflow: visible; }
 .train { position: absolute; left: -60px; top: 0; will-change: transform; }
 #people { position: absolute; inset: 0; width: 100%; height: 100%; }
+#btn-site, #btn-zoom { position: absolute; top: 8px; background: #fffffff2; border-radius: 12px; padding: 6px 12px; min-height: 40px; box-shadow: 0 2px 0 #1f2f3a33; text-align: left; line-height: 1.15; }
+#btn-site { left: 8px; max-width: 62%; } #btn-site b { display: block; font-size: 15px; } #btn-site span { font-size: 12px; color: var(--green); }
+#btn-zoom { right: 8px; font-weight: 900; }
+#plats { display: flex; gap: 6px; margin-bottom: 8px; } #plats button { flex: 1; border-radius: 10px; padding: 7px 0; background: #efe5d0; font: 800 14px/1.2 Baloo; color: #5a6670; } #plats button.on { background: var(--teal); color: #fff; } #plats button.live:not(.on) { background: #ffe0b8; color: #7c3c02; }
 #btn-back { position: absolute; left: 10px; bottom: 10px; background: #fff; border-radius: 14px; padding: 10px 14px; box-shadow: 0 3px 0 #1f2f3a44; font-weight: 900; }
 #toast { position: absolute; left: 50%; bottom: 10px; transform: translate(-50%, 90px); background: var(--ink); color: #fff; border-radius: 14px; padding: 9px 14px; font-weight: 900; width: max-content; max-width: 90%; text-align: center; transition: transform .25s; pointer-events: none; }
 #btn-back:not([hidden]) + #toast { bottom: 64px; transform: translate(-50%, 140px); }
@@ -74,6 +78,13 @@ button.stat { text-align: left; color: #fff; align-self: stretch; border-bottom:
 .actions { display: flex; gap: 10px; } .actions .btn { flex: 1; padding: 11px 6px; } .actions b { display: block; font-size: 18px; } .actions span { font: 700 12.5px Nunito; }
 #b-tip { margin: 11px 0 0; text-align: center; color: var(--soft); font-size: 13px; min-height: 34px; }
 
+/* peta stasiun: garis jalur dengan titik tiap kota */
+.line { position: relative; padding-left: 30px; margin: 4px 0 14px; } .line::before { content: ''; position: absolute; left: 9px; top: 22px; bottom: 30px; width: 6px; border-radius: 3px; background: var(--line); }
+.stop { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); min-height: 58px; }
+.stop::before { box-sizing: border-box; content: ''; position: absolute; left: -28px; top: 50%; margin-top: -10px; width: 20px; height: 20px; border-radius: 50%; border: 5px solid var(--dot, #b9b2a2); background: #fff; }
+.stop.here::before { background: var(--dot); }
+.stop b { display: block; font-size: 17px; line-height: 1.15; } .stop small { display: block; color: var(--soft); font-size: 12.5px; } .stop em { font-style: normal; color: var(--green); font-weight: 900; font-size: 13px; }
+.sheet .stop .btn { width: auto; flex: 0 0 auto; margin: 0; padding: 9px 13px; font-size: 14.5px; } .stop .tag { color: var(--teal); font-weight: 900; font-size: 13px; }
 #modal { position: fixed; inset: 0; background: #10201fcc; display: grid; place-items: center; padding: 18px; z-index: 5; }
 .sheet { background: var(--cream); border-radius: 22px; padding: 20px; width: 100%; max-width: 380px; max-height: 92vh; overflow: auto; }
 .sheet h1 { font: 800 28px/1.1 Baloo; margin: 0 0 6px; color: var(--teal); } .sheet p { margin: 0 0 14px; line-height: 1.4; }
@@ -85,6 +96,7 @@ button.stat { text-align: left; color: #fff; align-self: stretch; border-bottom:
 .row, .cbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 4px 0; } .row b { font-size: 16px; }
 .row.good, .row.bad { border-top: 2px solid var(--line); margin-top: 4px; padding-top: 8px; } .row.good b { color: var(--green); font-size: 20px; } .row.bad b { color: var(--red); font-size: 20px; }
 .cbar span { width: 128px; font-size: 13px; } .cbar div { flex: 1; height: 10px; border-radius: 5px; background: #e4dac6; } .cbar i { display: block; height: 100%; border-radius: 5px; background: var(--teal2); } .cbar b { width: 26px; text-align: right; } .cbar.low i { background: var(--red); } .cbar.low b { color: var(--red); }
+.sheet .away { font: 800 34px/1.1 Baloo; color: var(--green); }
 .sheet .note { font-size: 13px; color: var(--soft); margin: 6px 0 12px; }
 details { margin-bottom: 14px; } summary { font-weight: 900; padding: 10px 0; }
 .sell { display: flex; width: 100%; justify-content: space-between; align-items: center; text-align: left; background: #fff; border: 2px solid var(--line); border-radius: 12px; padding: 8px 12px; margin-bottom: 6px; } .sell small { display: block; color: var(--soft); }

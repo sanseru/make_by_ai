@@ -4,7 +4,7 @@ plugins {
 
 // Versi aplikasi. versionCode naik otomatis per build GitHub Actions
 // supaya APK baru bisa di-install menimpa versi lama (progres tetap tersimpan).
-val appVersion = "0.2.0"
+val appVersion = "0.3.0"
 
 android {
     namespace = "id.makebyai.boardingkereta"

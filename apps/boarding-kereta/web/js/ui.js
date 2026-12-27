@@ -11,9 +11,10 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* penyimpanan tidak tersedia */ } },
   };
   let opts = Object.assign({ sound: true }, store.get(KEY + '-opsi'));
-  let g = new BK.Game(store.get(KEY));
+  const saved = store.get(KEY);
+  let g = new BK.Game(saved);
   let tab = 'stasiun', view = 'main', speed = 1, paused = true;
-  let drag = null, floats = [], cam = null, dirtyWorld = true, trainCars = '';
+  let drag = null, floats = [], cam = null, dirtyWorld = true, panY = 0, overview = false;
   SFX.setEnabled(opts.sound);
 
   const stage = $('stage'), canvas = $('people'), ctx = canvas.getContext('2d');
@@ -26,19 +27,23 @@
   resize();
 
   // --- kamera -------------------------------------------------------------------
+  const gapY = i => -BK.PLAT_GAP * i;
+  const topY = () => gapY(Math.min(BK.MAX_PLATS - 1, g.plats.length)) + (g.plats.length < BK.MAX_PLATS ? 100 : -20); // batas atas geser
   function camTarget() {
     if (view === 'board') {
       const x1 = [348, 410, 542][g.cars - 1], x0 = [22, 24, -2][g.cars - 1];
       const s = Math.min(sw / (x1 - x0), sh / 264);
-      return { s, x: x0 - (sw / s - (x1 - x0)) / 2, y: 2 };
+      return { s, x: x0 - (sw / s - (x1 - x0)) / 2, y: 2 + gapY(g.focus) };
     }
-    const s = Math.min(sw / BK.W, sh / 730);
-    return { s, x: -(sw / s - BK.W) / 2, y: 4 - Math.max(0, sh / s - 728) / 2 };
+    const top = overview ? gapY(g.plats.length - 1) : 0;
+    const s = Math.min(sw / BK.W, (sh - (overview ? 54 : 0)) / (730 - top)), y = 4 + top - Math.max(0, sh / s - 728 + top) / (overview ? 1 : 2);
+    panY = Math.max(Math.min(0, topY() - y), Math.min(0, panY));
+    return { s, x: -(sw / s - BK.W) / 2, y: y + (overview ? 0 : panY) };
   }
   function moveCam(dt) {
     const t = camTarget();
     if (!cam) cam = t;
-    const k = 1 - Math.exp(-dt * 9);
+    const k = drag && drag.panning ? 1 : 1 - Math.exp(-dt * 9);
     let changed = false;
     for (const a of ['s', 'x', 'y']) {
       const d = t[a] - cam[a];
@@ -114,41 +119,42 @@
   function draw(dt) {
     ctx.setTransform(dpr * cam.s, 0, 0, dpr * cam.s, -cam.x * cam.s * dpr, -cam.y * cam.s * dpr);
     ctx.clearRect(cam.x - 5, cam.y - 5, sw / cam.s + 10, sh / cam.s + 10);
-    const inX = g.trainOffset(), outX = g.leavingOffset();
-    for (const p of g.people) if (p.y > 130 || p.state === 'pulang') person(p, 0);
-    for (const p of g.people) if (p.y <= 130) person(p, p.state === 'berangkat' ? outX || 0 : 0);
+    const outX = g.plats.map(pl => g.leavingOffset(pl) || 0), y0 = cam.y - 15, y1 = cam.y + sh / cam.s + 15;
+    for (const p of g.people) if (!p.under && p.y > y0 && p.y < y1) person(p, p.state === 'berangkat' ? outX[p.plat] : 0);
 
     // layanan yang sedang berjalan
     const serve = (q, k) => q.forEach(a => { const p = a[0]; if (p && p.busy > 0) ring(p.x, p.y, p.busy / g.svc(k)); });
     serve(g.cetak, 'cetak'); serve(g.periksa, 'periksa'); serve(g.scan, 'pindai');
     g.lanes.forEach(p => p && p.busy > 0 && ring(p.x, p.y, p.busy / g.svc('gate')));
-    g.doors.forEach(q => q[0] && q[0].busy > 0 && ring(q[0].x, q[0].y, q[0].busy / g.svc('naik')));
+    for (const pl of g.plats) pl.doors.forEach(q => q[0] && q[0].busy > 0 && ring(q[0].x, q[0].y, q[0].busy / g.svc('naik')));
     g.people.forEach(mood);
 
     if (view === 'main') {
       const lc = g.queueLen('cetak'), lp = g.queueLen('periksa');
       if (g.hall.filter(Boolean).length >= g.hallCap() && g.periksa.some(q => q[0] && q[0].busy >= g.svc('periksa'))) jam(148, 266, 244, 134, 'Ruang tunggu penuh');
-      else if (lc >= 11 && lc >= lp) jam(28, 404, 144, 130, `Macet: ${lc} orang`);
-      else if (lp >= 5 * g.count('periksa') - 1 && lp >= 4) jam(176, 404, 188, 130, `Macet: ${lp} orang antre`);
+      else if (g.lobi.length >= 10 && lc >= lp) jam(28, 404, 144, 130, `Macet: ${lc} orang`);
+      else if (lp >= 5 * g.count('periksa') - 1 && lp >= 4 && g.lobi.length >= 6) jam(176, 404, 188, 130, `Macet: ${lp} orang antre`);
     }
-    if (inX === 0) {
-      for (let w = 0; w < g.cars; w++) {
-        const n = g.aboard(w), full = n >= BK.CAR_SEATS;
-        if (view === 'board' || g.cars > 1) pill(BK.GEO.carX(w) + 78, 15, `Gerbong ${w + 1}: ${n}/${BK.CAR_SEATS}`, full ? C.red : '#fff', full ? '#fff' : C.ink, view === 'board' ? 11 : 13);
-        if (full) for (const d of [w * 2, w * 2 + 1]) if (g.doors[d].length > 1) { pill(BK.doorX(d) + (d % 2 ? -14 : 14), 188, 'Penuh, geser!', C.red, '#fff', 10); break; }
+    for (const pl of g.plats) {
+      if (g.trainOffset(pl) !== 0) continue;
+      const dy = gapY(pl.i);
+      for (let w = 0; w < pl.cars; w++) {
+        const n = g.aboard(w, pl), full = n >= BK.CAR_SEATS;
+        if (view === 'board' || pl.cars > 1) pill(BK.GEO.carX(w) + 78, 15 + dy, `Gerbong ${w + 1}: ${n}/${BK.CAR_SEATS}`, full ? C.red : '#fff', full ? '#fff' : C.ink, view === 'board' ? 11 : 13);
+        if (full) for (const d of [w * 2, w * 2 + 1]) if (pl.doors[d].length > 1) { pill(BK.doorX(d) + (d % 2 ? -14 : 14), 188 + dy, 'Penuh, geser!', C.red, '#fff', 10); break; }
       }
     }
-    if (drag && drag.moved) {
-      const x0 = BK.doorX(drag.from);
+    if (drag && drag.moved && !drag.panning) {
+      const x0 = BK.doorX(drag.from), dy = gapY(g.focus);
       for (let d = 0; d < g.cars * 2; d++) {
         if (d === drag.from) continue;
         ctx.strokeStyle = d === drag.to ? C.or : 'rgba(255,255,255,.9)'; ctx.lineWidth = d === drag.to ? 5 : 3;
-        ctx.beginPath(); ctx.roundRect(BK.doorX(d) - 19, 140, 38, 92, 9); ctx.stroke();
+        ctx.beginPath(); ctx.roundRect(BK.doorX(d) - 19, 140 + dy, 38, 92, 9); ctx.stroke();
       }
       const [x, y] = drag.at;
       for (const [w, c] of [[11, '#fff'], [6, C.or]]) {
         ctx.strokeStyle = c; ctx.lineWidth = w; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(x0, 190); ctx.quadraticCurveTo((x0 + x) / 2, 250, x, y); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x0, 190 + dy); ctx.quadraticCurveTo((x0 + x) / 2, 250 + dy, x, y); ctx.stroke();
       }
       ctx.fillStyle = C.or; ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.fill();
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
@@ -161,18 +167,19 @@
     }
   }
 
+  // Dua gambar kereta per peron: yang datang dan yang berangkat.
   function drawTrains() {
-    const inX = g.trainOffset(), outX = g.leavingOffset();
-    const look = g.cars + '-' + g.lv.kelas;
-    if (trainCars !== look) { trainCars = look; $('train').innerHTML = ART.train(g.cars, g.lv.kelas); }
-    const a = $('train'), b = $('train-out');
-    a.style.visibility = inX === null ? 'hidden' : 'visible';
-    if (inX !== null) a.style.transform = `translateX(${inX}px)`;
-    b.style.visibility = outX === null ? 'hidden' : 'visible';
-    if (outX !== null) {
-      const n = g.leavingCars + '-' + g.lv.kelas;
-      if (b.dataset.n !== n) { b.dataset.n = n; b.innerHTML = ART.train(g.leavingCars, g.lv.kelas); }
-      b.style.transform = `translateX(${outX}px)`;
+    const box = $('trains'), loco = BK.siteAt(g.site).loco;
+    while (box.children.length < g.plats.length * 2) {
+      box.insertAdjacentHTML('beforeend', `<svg class="train" style="top:${gapY(box.children.length >> 1)}px" viewBox="-60 0 620 140" width="620" height="140" aria-hidden="true"></svg>`);
+    }
+    for (let k = 0; k < box.children.length; k++) {
+      const el = box.children[k], pl = g.plats[k >> 1], x = !pl ? null : k % 2 ? g.trainOffset(pl) : g.leavingOffset(pl);
+      el.style.visibility = x === null ? 'hidden' : 'visible';
+      if (x === null) continue;
+      const n = k % 2 ? pl.cars : pl.leavingCars, look = n + '-' + g.lv.kelas + '-' + loco;
+      if (el.dataset.look !== look) { el.dataset.look = look; el.innerHTML = ART.train(n, g.lv.kelas, loco); }
+      el.style.transform = `translateX(${x}px)`;
     }
   }
 
@@ -187,12 +194,13 @@
     if (BK.isTrack(id)) {
       const more = unit[id] && l < BK.MAX_LEVEL && g.count(id, n) > g.count(id);
       return [`Level ${l}` + (unit[id] ? ` · ${g.count(id)} ${unit[id]}` : id === 'tunggu' ? ` · ${g.hallCap()} kursi` : ''),
-        `${g.cap(id)} → ${g.cap(id, n)} orang/kereta` + (more ? `, ${unit[id]} ke-${g.count(id, n)}` : '')];
+        `${g.cap(id)} → ${g.cap(id, n)} orang/${g.lv.peron ? 'putaran' : 'kereta'}` + (more ? `, ${unit[id]} ke-${g.count(id, n)}` : '')];
     }
     const pct = x => Math.round(x * 100) + '%';
     switch (id) {
       case 'gerbong': return [`${n} gerbong`, `${n * 20} → ${(n + 1) * 20} kursi`];
-      case 'kelas': return [BK.CLASSES[l], `Tiket Rp ${BK.fmt(g.fare())} → ${BK.fmt(g.fare(n))}`];
+      case 'peron': return [`${n} peron`, `Peron ke-${n + 1}, sampai ${(n + 1) * (g.lv.gerbong + 1) * 20} kursi per putaran`];
+      case 'kelas': return [BK.CLASSES[l] || `Luxury ${l - 3}`, `Tiket Rp ${BK.fmt(g.fare())} → ${BK.fmt(g.fare(n))}`];
       case 'kopi': return l ? [`Level ${l}`, `Rp ${BK.fmt(g.snackPrice())} → ${BK.fmt(g.snackPrice(n))} per pembeli`] : ['Belum dibuka', 'Penumpang jajan sambil menunggu'];
       case 'oleh': return l ? [`Level ${l}`, `Rp ${BK.fmt(g.giftPrice())} → ${BK.fmt(g.giftPrice(n))} per pembeli`] : ['Belum dibuka', 'Penumpang belanja sebelum antre'];
       case 'pindai': return [l ? `Level ${l}` : 'Belum dibuka', `${pct(g.scanShare())} → ${pct(g.scanShare(n))} penumpang lewat jalur cepat`];
@@ -220,7 +228,7 @@
     const hot = g.suggest(), low = g.bottleneck();
     for (const el of $('cards').children) {
       const id = el.dataset.id, max = g.maxed(id), [lv, fx] = effect(id), k = el.children;
-      const txt = [BK.UPGRADES[id].name, lv, max ? 'Sudah paling tinggi' : fx, null, max ? 'Maksimal' : 'Rp ' + BK.fmt(g.cost(id))];
+      const txt = [BK.UPGRADES[id].name, lv, max ? (BK.isTrack(id) ? 'Cukup untuk 4 peron penuh' : 'Sudah lengkap') : fx, null, max ? 'Maksimal' : 'Rp ' + BK.fmt(g.cost(id))];
       txt.forEach((t, i) => { if (t !== null && k[i].textContent !== t) k[i].textContent = t; });
       k[3].hidden = !BK.isTrack(id);
       if (BK.isTrack(id)) k[3].firstChild.style.width = g.lv[id] / BK.MAX_LEVEL * 100 + '%';
@@ -229,6 +237,7 @@
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('hot', !!hot && BK.UPGRADES[hot].tab === b.dataset.tab && b.dataset.tab !== tab));
   }
   function buy(id) {
+    if (id === 'peron' && !g.maxed(id) && g.money >= g.cost(id)) { g.buy(id); overview = true; SFX.fanfare(); toast(`Peron ${g.plats.length} dibuka. Panjang kereta menyesuaikan jumlah penumpang`, 'good'); save(); return; }
     if (g.maxed(id)) return;
     const free = 1 + g.lv.gerbong;
     if (!g.buy(id)) { SFX.error(); toast(`Uang kurang Rp ${BK.fmt(g.cost(id) - g.money)}`, 'bad'); return; }
@@ -242,31 +251,42 @@
   function refreshPanel() {
     set('money', BK.fmt(g.money));
     set('sat', Math.round(g.sat * 100) + '%');
-    const inc = g.incomePerMin();
+    const branch = g.branchesPerMin(), inc = g.incomePerMin() + branch;
     set('income', 'Rp ' + BK.fmt(inc));
+    set('site-name', BK.siteAt(g.site).name + (g.managerOn ? ' · manajer' : ''));
+    set('site-more', g.sites.length > 1 ? `${g.sites.length - 1} stasiun lain +Rp ${BK.fmt(branch)}/mnt` : g.canOpen() ? 'Kota baru bisa dibuka' : 'Lihat kota berikutnya');
+    $('btn-zoom').hidden = view !== 'main' || g.plats.length < 2; set('btn-zoom', overview ? 'Perbesar' : 'Lihat semua');
+    document.querySelector('[data-tab=kota]').classList.toggle('hot', g.canOpen() || (!g.manager && g.money >= BK.MANAGER_COST));
     $('income').classList.toggle('neg', inc < 0); $('money').classList.toggle('neg', g.money < 0);
     $('mission').classList.toggle('debt', g.money < 0);
-    const m = BK.missionAt(g.mission);
+    const m = g.currentMission();
     if (g.money < 0) {
       set('mission-text', `Utang Rp ${BK.fmt(-g.money)}. Hemat biaya di menu laba.`);
-      set('mission-prog', `Sisa ${BK.DEBT_TRAINS + 1 - g.debt} kereta`);
+      set('mission-prog', `Sisa ${g.debtLimit() + 1 - g.debt} kereta`);
     } else {
       const v = Math.max(0, Math.min(m.goal, m.val(g)));
       set('mission-text', 'Misi: ' + m.text);
       set('mission-prog', (m.goal > 1 ? (m.money ? Math.floor(v / m.goal * 100) + '%' : `${v}/${m.goal}`) + ' · ' : '') + 'Rp ' + BK.fmt(m.reward));
     }
 
+    if (view === 'main' && !drag) g.focus = g.nextPlat().i;
     const on = g.boarding(), n = g.aboard(), cap = g.seatTotal(), pct = Math.min(100, n / cap * 100) + '%';
     const label = on ? 'Berangkat dalam' : g.trainIn ? 'Gate dibuka' : g.c < BK.ARRIVE ? 'Kereta tiba' : 'Kereta masuk';
     const t = on ? g.timeLeft() : g.trainIn ? BK.GATE_OPEN - g.c : Math.max(0, BK.ARRIVE + BK.SLIDE - g.c);
+    const many = g.plats.length > 1;
     if (view === 'main') {
-      set('strip-label', label); set('strip-time', mmss(t));
+      set('strip-label', many ? `Peron ${g.focus + 1} ${on ? 'berangkat' : 'boarding'}` : label); set('strip-time', mmss(t));
       set('strip-seats', `${n} dari ${cap} kursi`);
       $('strip-bar').style.width = pct;
       $('btn-board').classList.toggle('live', on && !g.auto);
     } else {
       set('b-label', label); set('b-time', mmss(t)); set('b-seats', `${n}/${cap}`);
       $('b-time').classList.toggle('hurry', on && t < 15);
+      $('plats').hidden = !many;
+      if (many) {
+        if ($('plats').children.length !== g.plats.length) $('plats').innerHTML = g.plats.map((pl, i) => `<button data-p="${i}">Peron ${i + 1}</button>`).join('');
+        g.plats.forEach((pl, i) => { $('plats').children[i].className = (i === g.focus ? 'on ' : '') + (g.boarding(pl) ? 'live' : ''); });
+      }
       const need = Math.ceil(cap * 0.9);
       set('b-bonus-label', `Bonus isi ${need} kursi`); set('b-bonus', '+' + g.fullBonus() * 100 + '%');
       $('b-bar').style.width = pct;
@@ -286,7 +306,7 @@
   }
   function setView(v) {
     view = v;
-    $('panel-main').hidden = v !== 'main'; $('panel-board').hidden = v !== 'board'; $('btn-back').hidden = v !== 'board';
+    $('panel-main').hidden = v !== 'main'; $('panel-board').hidden = v !== 'board'; $('btn-site').hidden = v === 'board'; $('btn-back').hidden = v !== 'board';
     refreshPanel();
   }
 
@@ -294,8 +314,8 @@
   function handle(e) {
     switch (e.type) {
       case 'buy': dirtyWorld = true; break;
-      case 'arrive': SFX.horn(); break;
-      case 'gate': SFX.gate(); if (!g.auto) floats.push({ x: 270, y: 225, t: 0, d: 2.5, text: 'Boarding dibuka', fg: C.ink, s: 14 }); break;
+      case 'arrive': if (!e.plat) SFX.horn(); break;
+      case 'gate': if (g.plats.length === 1 || view === 'board') SFX.gate(); if (!g.auto) floats.push({ x: 270, y: 225 + gapY(e.plat), t: 0, d: 2.5, text: 'Boarding dibuka', fg: C.ink, s: 14 }); break;
       case 'snack': { // beberapa penjualan berdekatan dijumlahkan supaya tulisannya tidak menumpuk
         const key = e.x > 380 && e.y > 520 ? 'oleh' : 'kopi', old = floats.find(f => f.key === key && f.t < 1);
         if (old) { old.sum += e.e; old.text = '+' + BK.fmt(old.sum); old.t = 0; }
@@ -309,16 +329,16 @@
       case 'quit': floats.push({ x: e.x, y: e.y - 14, t: 0, d: 2, text: 'Kelamaan!', bg: C.red, fg: '#fff', s: 11 }); break;
       case 'mission': SFX.fanfare(); setTimeout(() => toast(`Misi selesai: ${e.text}. Hadiah Rp ${BK.fmt(e.reward)}`, 'good'), 1200); break;
       case 'depart': {
-        SFX.chime();
-        floats.push({ x: view === 'board' ? 200 : 270, y: 100, t: 0, d: 3, text: (e.profit < 0 ? 'Rugi Rp ' : 'Laba Rp ') + BK.fmt(Math.abs(e.profit)), fg: e.profit < 0 ? '#a82a25' : '#1f6b3d', s: 18 });
+        if (g.plats.length === 1 || view === 'board') SFX.chime();
+        floats.push({ x: view === 'board' ? 200 : 270, y: 100 + gapY(e.plat), t: 0, d: 3, text: (e.profit < 0 ? 'Rugi Rp ' : 'Laba Rp ') + BK.fmt(Math.abs(e.profit)), fg: e.profit < 0 ? '#a82a25' : '#1f6b3d', s: 18 });
         const what = e.full ? `Kereta penuh, bonus ${g.fullBonus() * 100}%` : `${e.n} dari ${e.cap} kursi terisi`;
-        toast(e.late ? `Telat berangkat. ${what}` : e.quits ? `${what}. ${e.quits} orang pulang karena antre` : what, e.late || e.quits ? 'bad' : e.full ? 'good' : '');
+        if (g.plats.length === 1 || e.late || e.quits || (view === 'board' && e.plat === g.focus)) toast(e.late ? `Telat berangkat. ${what}` : e.quits ? `${what}. ${e.quits} orang pulang karena antre` : what, e.late || e.quits ? 'bad' : e.full ? 'good' : '');
         save();
         break;
       }
     }
   }
-  function save() { store.set(KEY, g.save()); }
+  function save() { store.set(KEY, Object.assign(g.save(), { t: Date.now() })); }
 
   // --- sentuhan --------------------------------------------------------------------------
   const nearDoor = (x, need) => {
@@ -329,17 +349,24 @@
     }
     return best;
   };
+  const platAt = y => (y < 250 ? g.plats.findIndex(pl => y >= 20 + gapY(pl.i) && y < 250 + gapY(pl.i)) : -1);
   canvas.addEventListener('pointerdown', e => {
     if (paused) return;
-    const [x, y] = toWorld(e), d = y > 128 && y < 250 ? nearDoor(x, true) : -1;
+    const [x, y] = toWorld(e), i = platAt(y);
+    if (i >= 0) g.focus = i;
+    const d = i >= 0 && y - gapY(i) > 128 ? nearDoor(x, true) : -1;
     drag = { from: d, to: -1, at: [x, y], start: [e.clientX, e.clientY], moved: false, id: e.pointerId };
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointermove', e => {
-    if (!drag || drag.id !== e.pointerId || drag.from < 0) return;
+    if (!drag || drag.id !== e.pointerId) return;
+    const mx = e.clientX - drag.start[0], my = e.clientY - drag.start[1];
+    if (!drag.moved && view === 'main' && Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) { drag.pan = panY; drag.moved = true; drag.panning = true; }
+    if (drag.panning) { panY = drag.pan - my / cam.s; return; }
+    if (drag.from < 0) return;
     drag.at = toWorld(e);
     if (Math.hypot(e.clientX - drag.start[0], e.clientY - drag.start[1]) > 10) drag.moved = true;
-    drag.to = drag.at[1] < 270 ? nearDoor(drag.at[0]) : -1;
+    drag.to = Math.abs(drag.at[1] - gapY(g.focus) - 170) < 100 ? nearDoor(drag.at[0]) : -1;
     if (drag.to === drag.from) drag.to = -1;
   });
   canvas.addEventListener('pointercancel', () => { drag = null; });
@@ -347,13 +374,15 @@
     if (!drag || drag.id !== e.pointerId) return;
     const d = drag, [x, y] = toWorld(e);
     drag = null;
+    if (d.panning) return;
     if (d.moved) {
-      if (d.to >= 0) { const n = g.redirect(d.from, d.to); if (n) { SFX.route(); floats.push({ x: BK.doorX(d.to), y: 200, t: 0, d: 1.2, text: `${n} orang pindah`, fg: C.ink, s: 11 }); } }
+      if (d.to >= 0) { const n = g.redirect(d.from, d.to); if (n) { SFX.route(); floats.push({ x: BK.doorX(d.to), y: 200 + gapY(g.focus), t: 0, d: 1.2, text: `${n} orang pindah`, fg: C.ink, s: 11 }); } }
       return;
     }
     if (Math.hypot(e.clientX - d.start[0], e.clientY - d.start[1]) > 10 || view !== 'main') return;
     SFX.tap();
-    if (y < 262) return setView('board');
+    if (platAt(y) >= 0) return setView('board');
+    if (y < 250) { if (g.plats.length < BK.MAX_PLATS) { tab = 'kereta'; buildCards(); } return; }
     if (y > 660 || x < 14 || x > 526) return;
     tab = x > 368 && y > 268 || (x < 146 && y < 400) ? 'ruang' : 'stasiun';
     buildCards();
@@ -363,9 +392,9 @@
   $('btn-back').onclick = () => { SFX.tap(); setView('main'); };
   $('btn-hold').onclick = () => { if (g.hold()) SFX.signal(); refreshPanel(); };
   $('btn-go').onclick = () => { g.departNow(); refreshPanel(); };
-  $('btn-speed').onclick = () => { speed = speed === 1 ? 2 : 1; set('btn-speed', speed + '×'); SFX.tap(); };
+  $('btn-speed').onclick = () => { speed = speed % 3 + 1; set('btn-speed', speed + '×'); SFX.tap(); };
   $('btn-menu').onclick = () => { SFX.tap(); menu(); };
-  $('tabs').onclick = e => { const t = e.target.dataset.tab; if (t) { SFX.tap(); tab = t; buildCards(); } };
+  $('tabs').onclick = e => { const t = e.target.dataset.tab; if (t === 'kota') { SFX.tap(); cities(); } else if (t) { SFX.tap(); tab = t; buildCards(); } };
 
   // --- menu --------------------------------------------------------------------------------
   function sheet(html) { paused = true; const m = $('modal'); m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`; m.hidden = false; return m; }
@@ -408,15 +437,55 @@
       ${R ? `<h2>Kereta terakhir (${R.n} dari ${R.cap} kursi)</h2>${row('Tiket', rp(R.ticket))}${R.shop ? row('Kopi dan oleh-oleh', rp(R.shop)) : ''}${row('Gaji dan listrik ruang', rp(-R.wages))}${row('Menjalankan gerbong', rp(-R.run))}${R.refund ? row('Ganti rugi penumpang', rp(-R.refund)) : ''}${row(R.profit < 0 ? 'Rugi' : 'Laba', rp(Math.abs(R.profit)), R.profit < 0 ? 'bad' : 'good')}`
         : '<p>Laporan muncul setelah kereta pertama berangkat.</p>'}
       <h2>Kapasitas, orang per kereta</h2>${bars}<p class="note">Batang merah membatasi seluruh stasiun. Ruang yang jauh lebih tinggi hanya menambah biaya.</p>
+      ${g.sites.length > 1 ? row('Stasiun lain, per menit', rp(g.branchesPerMin()), 'good') : ''}
       ${sells ? `<details><summary>Hemat biaya: turunkan level</summary>${sells}</details>` : ''}
       <button class="btn teal" id="m-close">Lanjut main</button>`);
     m.querySelectorAll('[data-sell]').forEach(b => { b.onclick = () => { g.sell(b.dataset.sell); g.drain().forEach(handle); save(); finance(); $('modal').querySelector('details').open = true; }; });
     $('m-close').onclick = close;
   }
+  // Peta kota: pindah stasiun, buka kota berikutnya, dan manajer.
+  function cities() {
+    const next = BK.siteAt(g.sites.length), after = BK.siteAt(g.sites.length + 1), ok = g.canOpen();
+    const stops = g.sites.map((x, i) => {
+      const s = BK.siteAt(i), here = i === g.site, lv = here ? g.lv : x.lv;
+      return `<div class="stop ${here ? 'here' : ''}" style="--dot:${s.loco}"><div><b>${s.name}</b><small>${s.country} · ${lv.peron + 1} peron, ${lv.gerbong + 1} gerbong</small><em>+Rp ${BK.fmt(here ? g.incomePerMin() : g.branchIncome(i))}/menit</em></div>${here ? '<span class="tag">Sedang dibuka</span>' : `<button class="btn teal" data-visit="${i}">Kunjungi</button>`}</div>`;
+    }).join('');
+    const m = sheet(`<h1>Kota</h1><p>Stasiun yang tidak sedang dibuka tetap memberi pemasukan, dan kota baru bernilai 3 kali kota sebelumnya.</p>
+      ${g.manager ? `<button class="opt ${g.managerOn ? 'on' : ''}" id="m-man"><b>Manajer: ${g.managerOn ? 'nyala' : 'mati'}</b>${g.managerOn ? 'Membeli upgrade yang disarankan di semua kota.' : 'Anda membeli semua upgrade sendiri.'}</button>`
+        : `<button class="opt" id="m-man"><b>Pekerjakan manajer, Rp ${BK.fmt(BK.MANAGER_COST)}</b>${g.money < BK.MANAGER_COST ? `Uang kurang Rp ${BK.fmt(BK.MANAGER_COST - g.money)}. ` : ''}Stasiun berkembang sendiri: upgrade yang disarankan dibeli otomatis di semua kota.</button>`}
+      <div class="line">${stops}
+        <div class="stop" style="--dot:#b85c08"><div><b>${next.name}</b><small>${next.country} · tiket ${BK.fmt(next.k)}× Yogyakarta</small>${ok ? '' : `<small>Uang kurang Rp ${BK.fmt(next.open - g.money)}</small>`}</div><button class="btn orange" id="m-open" ${ok ? '' : 'disabled'}>Buka Rp ${BK.fmt(next.open)}</button></div>
+        <div class="stop"><div><b>${after.name}</b><small>${after.country} · setelah ${next.name}</small></div></div></div>
+      <button class="btn teal" id="m-close">Lanjut main</button>`);
+    m.querySelectorAll('[data-visit]').forEach(b => { b.onclick = () => visit(+b.dataset.visit); });
+    $('m-man').onclick = () => {
+      if (g.manager) g.managerOn = !g.managerOn;
+      else if (!g.hireManager()) { SFX.error(); return; } else SFX.fanfare();
+      save(); cities();
+    };
+    $('m-open').onclick = () => { if (g.openSite()) { SFX.fanfare(); visit(g.sites.length - 1); } };
+    $('m-close').onclick = close;
+  }
+  function visit(i) {
+    if (!g.visit(i)) return;
+    const s = BK.siteAt(i);
+    dirtyWorld = true; floats = []; panY = 0; overview = g.plats.length > 1; cam = null; moveCam.done = false; tab = 'stasiun';
+    save(); buildCards(); setView('main'); close();
+    toast(`Selamat datang di ${s.name}, ${s.country}`, 'good');
+  }
+  // Hasil semua stasiun selama aplikasi ditutup atau di latar belakang.
+  function welcomeBack(sec) {
+    const e = g.away(sec);
+    if (!(e > 0)) return false;
+    save();
+    sheet(`<h1>Selama Anda pergi</h1><p>${g.sites.length > 1 ? `${g.sites.length} stasiun` : 'Stasiun Anda'} tetap berjalan dan menghasilkan:</p><p class="away">Rp ${BK.fmt(e)}</p><p class="note">Setengah dari laba biasa, paling lama 4 jam.</p><button class="btn teal" id="m-close">Lanjut main</button>`);
+    $('m-close').onclick = () => { SFX.coin(); close(); };
+    return true;
+  }
   function bankrupt() {
     setView('main');
-    sheet(`<h1 class="bad">Bangkrut</h1><p>Utang Rp ${BK.fmt(-g.money)} tidak lunas dalam ${BK.DEBT_TRAINS} kereta. Biaya ruang dan gerbong lebih besar daripada pendapatan tiket.</p>
-      ${g.rescued ? '<p>Bantuan pusat sudah pernah dipakai.</p>' : '<button class="opt" id="m-rescue"><b>Terima bantuan pusat</b>Utang dihapus dan modal Rp 30 rb. Tiap ruang turun 3 level dan satu gerbong dilepas. Hanya sekali.</button>'}
+    sheet(`<h1 class="bad">Bangkrut</h1><p>Utang Rp ${BK.fmt(-g.money)} tidak lunas dalam ${g.debtLimit()} kereta. Biaya ruang dan gerbong lebih besar daripada pendapatan tiket.</p>
+      ${g.rescued ? '<p>Bantuan pusat sudah pernah dipakai.</p>' : '<button class="opt" id="m-rescue"><b>Terima bantuan pusat</b>Utang dihapus dan modal baru. Tiap ruang turun 3 level dan satu gerbong dilepas. Stasiun lain tetap milik Anda. Hanya sekali.</button>'}
       <button class="opt" id="m-restart"><b>Mulai dari awal</b>Stasiun baru dengan modal awal.</button>`);
     if (!g.rescued) $('m-rescue').onclick = () => { g.rescue(); g.drain().forEach(handle); save(); buildCards(); close(); toast('Kesempatan kedua. Naikkan semua ruang bersama-sama.', 'good'); };
     $('m-restart').onclick = restart;
@@ -430,26 +499,35 @@
   };
 
   // --- putaran utama ------------------------------------------------------------------------
-  let last = 0, acc = 1;
+  let last = 0, acc = 1, hiddenAt = 0;
+  // Manajer juga membeli tanpa kejadian dari kartu, jadi gambar dibandingkan langsung dengan levelnya.
+  let worldKey = '';
+  const worldLook = () => g.site + ':' + Object.values(g.lv).join();
   function frame(now) {
     const dt = Math.min(0.1, (now - last) / 1000 || 0);
     last = now;
     if (!paused) { g.update(dt * speed); g.drain().forEach(handle); }
     moveCam(dt);
-    if (dirtyWorld) { dirtyWorld = false; $('bg').innerHTML = ART.station(g); $('labels').innerHTML = ART.labels(g); }
+    if (dirtyWorld) { dirtyWorld = false; worldKey = worldLook(); $('bg').innerHTML = ART.station(g); $('labels').innerHTML = ART.labels(g); }
     drawTrains();
+    if (worldKey !== worldLook()) dirtyWorld = true;
     draw(paused ? 0 : dt);
     acc += dt;
     if (acc > 0.15) { acc = 0; refreshPanel(); }
     requestAnimationFrame(frame);
   }
-  document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); save(); } else if (hiddenAt && store.get(STARTED) && $('modal').hidden) welcomeBack((Date.now() - hiddenAt) / 1000);
+  });
   setInterval(save, 10000);
   buildCards();
   setView('main');
   $('btn-finance').onclick = () => { SFX.tap(); finance(); };
+  $('btn-site').onclick = () => { SFX.tap(); cities(); };
+  $('btn-zoom').onclick = () => { SFX.tap(); overview = !overview; panY = 0; refreshPanel(); };
+  $('plats').onclick = e => { if (e.target.dataset.p) { SFX.tap(); g.focus = +e.target.dataset.p; refreshPanel(); } };
   $('mission').onclick = () => { if (g.money < 0) finance(); };
-  if (g.bankrupt) bankrupt(); else if (store.get(STARTED)) paused = false; else welcome();
+  if (g.bankrupt) bankrupt(); else if (store.get(STARTED)) { if (!(saved && saved.t && welcomeBack((Date.now() - saved.t) / 1000))) paused = false; } else welcome();
   requestAnimationFrame(frame);
   self.BKUI = { get game() { return g; }, setView };
 })();
