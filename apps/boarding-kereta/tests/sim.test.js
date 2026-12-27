@@ -22,9 +22,13 @@ function checkConsistent(g) {
   g.scan.forEach(q => q.forEach(p => add(p, 'pindai')));
   g.gate.forEach(p => add(p, 'gate'));
   g.lanes.forEach(p => add(p, 'gate'));
-  g.doors.forEach(q => q.forEach(p => add(p, 'pintu')));
-  g.carSeats.forEach(c => c.forEach(p => add(p, 'kereta')));
-  g.leaving.forEach(p => add(p, 'berangkat'));
+  for (const pl of g.plats) {
+    pl.doors.forEach(q => q.forEach(p => { add(p, 'pintu'); assert.strictEqual(p.plat, pl.i, 'salah peron'); }));
+    pl.carSeats.forEach(c => c.forEach(p => add(p, 'kereta')));
+    pl.leaving.forEach(p => add(p, 'berangkat'));
+  }
+  // Tidak ada yang berjalan di atas rel antar peron.
+  for (const p of g.people) if (p.state === 'pintu' && !p.under && p.y < 250) assert(g.plats.some(pl => p.y > 100 - BK.PLAT_GAP * pl.i && p.y < 250 - BK.PLAT_GAP * pl.i), `penumpang di rel, y ${p.y}`);
   for (const p of g.people) {
     if (p.state === 'pulang' || p.state === 'belanja') continue;
     const w = p.state === 'jajan' ? 'tunggu' : p.state;
@@ -67,6 +71,7 @@ test('data penumpang konsisten, termasuk saat antrean digeser acak', () => {
     const ids = Object.keys(BK.UPGRADES);
     play(g, 25, {
       each: (x, t) => {
+        x.focus = Math.floor(x.rand() * x.plats.length);
         x.redirect(Math.floor(x.rand() * 6), Math.floor(x.rand() * 6));
         if (t % 41 === 0) x.hold();
         if (t % 97 === 0) x.departNow();
@@ -106,8 +111,10 @@ test('beli ditolak bila uang kurang atau sudah maksimal', () => {
   g.money = 1e12;
   for (let i = 0; i < 10; i++) g.buy('gerbong');
   assert.strictEqual(g.lv.gerbong, BK.MAX_CARS - 1);
-  for (const id in BK.UPGRADES) while (g.buy(id));
-  assert.strictEqual(g.suggest(), null);
+  for (const id of [...BK.TRACKS, 'peron', 'pindai', 'vip']) while (g.buy(id));
+  assert.strictEqual(g.plats.length, BK.MAX_PLATS);
+  g.money = 1e30;
+  for (let i = 0; i < 50; i++) { const s = g.suggest(); assert(s && g.buy(s), 'selalu ada upgrade berikutnya'); }
   play(g, 10, { each: checkConsistent });
 });
 
@@ -241,12 +248,102 @@ test('misi terus tersedia setelah daftar tetap habis', () => {
   const g = new BK.Game(null, 4);
   g.mission = BK.MISSIONS.length; g.rebase();
   for (let i = 0; i < 30; i++) {
-    const m = BK.missionAt(g.mission);
+    const m = g.currentMission();
     assert(m.text && m.reward > 0 && m.val(g) < m.goal);
     g.stats.pax += 1e4; g.stats.full += 100; g.stats.profit += 1e8;
     const before = g.mission; g.checkMission();
     assert.strictEqual(g.mission, before + 1);
   }
+});
+
+test('beberapa peron terisi penuh dan antrean tidak menumpuk', () => {
+  for (const [l, P] of [[15, 1], [23, 2], [28, 3], [33, 4]]) {
+    for (const auto of [false, true]) {
+      const g = new BK.Game(null, 3);
+      g.auto = auto;
+      for (const k of BK.TRACKS) g.lv[k] = l;
+      g.lv.gerbong = 2; g.lv.peron = P - 1;
+      g.resetFloor();
+      play(g, 6, { buy: false }); // pemanasan
+      const { depart } = play(g, 12, { buy: false, each: checkConsistent });
+      const avg = depart.reduce((a, e) => a + e.n, 0) / depart.length;
+      assert(avg >= 53, `${P} peron: rata-rata ${avg} dari 60`);
+      assert(new Set(depart.map(e => e.plat)).size === P);
+      assert.strictEqual(depart.reduce((a, e) => a + e.quits, 0), 0, 'tidak ada yang pulang');
+      const est = g.estimate(0), real = g.incomePerMin();
+      assert(est / real > 0.75 && est / real < 1.3, `${P} peron: perkiraan ${est}, nyata ${real}`);
+    }
+  }
+});
+
+test('penjualan tiket berhenti di jumlah kursi walau promo jauh lebih besar', () => {
+  const g = new BK.Game(null, 1);
+  g.lv.promo = 33;
+  assert(g.arrivals() * BK.CYCLE / 60 <= 20);
+});
+
+test('peron baru yang belum ramai memakai kereta lebih pendek', () => {
+  const g = new BK.Game(null, 1);
+  for (const k of BK.TRACKS) g.lv[k] = 15;
+  g.lv.gerbong = 2; g.money = 1e9;
+  assert(g.buy('peron'));
+  assert.strictEqual(g.plats[1].cars, 2);
+  play(g, 10, { buy: false, each: checkConsistent });
+  assert(g.incomePerMin() > 0);
+});
+
+test('stasiun lain: dibuka berurutan, memberi pemasukan, dan pindah tidak mengubah uang', () => {
+  const g = new BK.Game(null, 2);
+  assert.strictEqual(g.openSite(), false);
+  g.money = BK.siteAt(1).open + 5e6;
+  assert(g.openSite());
+  assert.strictEqual(g.money, 5e6);
+  const m = g.money, st = JSON.stringify(g.stats);
+  assert(g.visit(1));
+  assert.deepStrictEqual([g.money, JSON.stringify(g.stats)], [m, st]);
+  assert(g.people.length > 5, 'lantai sudah ramai');
+  checkConsistent(g);
+  assert(g.fare() === 3 * BK.FARE && g.lv.cetak === 6 && g.sites[0].lv.cetak === 1);
+  assert(g.branchesPerMin() > 0);
+  play(g, 15, { each: checkConsistent });
+  assert(g.visit(0));
+  assert.strictEqual(g.lv.cetak, 1);
+  const s = JSON.parse(JSON.stringify(g.save()));
+  assert.deepStrictEqual(new BK.Game(s, 4).save(), s);
+});
+
+test('perkembangan tidak berhenti: 3 jam bermain membuka 4 peron dan luar kota', () => {
+  const g = new BK.Game(null, 1);
+  let last = 0, worst = 0;
+  for (let t = 0; t < 180 * 60; t += 0.5) {
+    g.update(0.5);
+    if (!g.managerOn && t % 2 === 0) { const s = g.suggest(); if (s) g.buy(s); }
+    if (g.lv.peron) g.hireManager();
+    const n = g.stats.bought; g.openSite();
+    if (n !== last) { last = n; worst = Math.max(worst, t - (g.lastBuy || 0)); g.lastBuy = t; }
+    g.drain();
+  }
+  assert(!g.bankrupt && g.lv.peron === 3 && g.sites.length >= 4, `${g.lv.peron} peron, ${g.sites.length} stasiun`);
+  assert(worst < 420, `terlama tanpa upgrade ${worst} detik`);
+});
+
+test('hasil selama aplikasi ditutup dibatasi 4 jam', () => {
+  const g = new BK.Game(null, 1);
+  g.lv.gerbong = 1; for (const k of BK.TRACKS) g.lv[k] = 10;
+  assert.strictEqual(g.away(30), 0);
+  const a = g.away(4 * 3600);
+  assert(a > 0);
+  assert.strictEqual(g.away(90 * 3600), a);
+});
+
+test('simpanan v0.2 yang sudah mentok bisa langsung lanjut', () => {
+  const old = { v: 2, money: 352000, sat: 0.87, auto: false, risk: true, lv: { promo: 15, cetak: 15, periksa: 15, tunggu: 15, gate: 15, gerbong: 2, kelas: 2, kopi: 8, pindai: 4, oleh: 8, vip: 4 }, stats: { trains: 90, bought: 100, full: 40, streak: 2, bestStreak: 9, bestLoad: 60, pax: 3000, late: 0, profit: 9e6 }, mission: 12, mBase: { pax: 2882, full: 38, profit: 8e6 }, recent: [[360000, 90]] };
+  const g = new BK.Game(old, 5);
+  assert.strictEqual(g.money, 352000);
+  assert.strictEqual(g.currentMission().text, 'Bangun peron ke-2');
+  const log = [];
+  for (let t = 0; t < 40 * 60; t += 0.5) { g.update(0.5); const s = g.suggest(); if (s) g.buy(s); if (g.lv.peron && !log.length) log.push(t / 60); }
+  assert(log[0] < 12, 'peron 2 di menit ' + log[0]);
 });
 
 if (failures) { console.log(failures + ' test gagal'); process.exit(1); }

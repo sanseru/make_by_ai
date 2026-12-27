@@ -20,12 +20,13 @@
 
     <main id="stage">
       <div id="cam">
-        <svg id="bg" viewBox="-400 -300 1340 1500" width="1340" height="1500" aria-hidden="true"></svg>
-        <svg id="train-out" class="train" viewBox="-60 0 620 140" width="620" height="140" aria-hidden="true"></svg>
-        <svg id="train" class="train" viewBox="-60 0 620 140" width="620" height="140" aria-hidden="true"></svg>
+        <svg id="bg" viewBox="-400 -1000 1340 2200" width="1340" height="2200" aria-hidden="true"></svg>
+        <div id="trains"></div>
       </div>
       <canvas id="people" aria-label="Stasiun dilihat dari atas"></canvas>
-      <div id="cam2"><svg id="labels" viewBox="-400 -300 1340 1500" width="1340" height="1500" aria-hidden="true"></svg></div>
+      <div id="cam2"><svg id="labels" viewBox="-400 -1000 1340 2200" width="1340" height="2200" aria-hidden="true"></svg></div>
+      <button id="btn-site"><b id="site-name"></b><span id="site-more"></span></button>
+      <button id="btn-zoom" hidden>Lihat semua</button>
       <button id="btn-back" hidden>Kembali ke stasiun</button>
       <div id="toast" role="status"></div>
     </main>
@@ -37,12 +38,13 @@
         <button id="btn-board" class="btn teal">Atur boarding</button>
       </div>
       <nav id="tabs">
-        <button data-tab="stasiun">Stasiun</button><button data-tab="kereta">Kereta</button><button data-tab="ruang">Ruang</button>
+        <button data-tab="stasiun">Stasiun</button><button data-tab="kereta">Kereta</button><button data-tab="ruang">Ruang</button><button data-tab="kota">Kota</button>
       </nav>
       <div id="cards"></div>
     </section>
 
     <section id="panel-board" hidden>
+      <div id="plats" hidden></div>
       <div class="nums">
         <div><span id="b-label"></span><b id="b-time"></b></div>
         <div><span>Kursi terisi</span><b id="b-seats"></b></div>
