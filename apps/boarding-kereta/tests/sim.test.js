@@ -222,7 +222,7 @@ test('stasiun timpang jatuh ke utang lalu bangkrut setelah 3 kereta', () => {
   assert.strictEqual(g.time, t, 'permainan berhenti saat bangkrut');
   assert(new BK.Game(JSON.parse(JSON.stringify(g.save())), 1).bankrupt, 'status bangkrut ikut tersimpan');
   assert(g.rescue());
-  assert(!g.bankrupt && g.money === 30000 && g.lv.gerbong === 1);
+  assert(!g.bankrupt && g.money === 30000 && g.lv.gerbong === 0);
   play(g, 10, { each: checkConsistent });
   g.bankrupt = true;
   assert.strictEqual(g.rescue(), false, 'bantuan hanya sekali');
@@ -344,6 +344,21 @@ test('simpanan v0.2 yang sudah mentok bisa langsung lanjut', () => {
   const log = [];
   for (let t = 0; t < 40 * 60; t += 0.5) { g.update(0.5); const s = g.suggest(); if (s) g.buy(s); if (g.lv.peron && !log.length) log.push(t / 60); }
   assert(log[0] < 12, 'peron 2 di menit ' + log[0]);
+});
+
+test('bantuan pusat menyamakan ruang, jadi stasiun timpang bisa pulih', () => {
+  for (const seed of [1, 2, 3]) {
+    const g = new BK.Game({ v: 3, money: -900000, debt: 9, bankrupt: true, risk: true, sites: [{ lv: { promo: 9, cetak: 2, periksa: 2, tunggu: 2, gate: 2, gerbong: 2 }, sat: 0.4 }] }, seed);
+    assert(g.rescue());
+    assert.strictEqual(new Set(BK.TRACKS.map(k => g.lv[k])).size, 1);
+    play(g, 40, { each: checkConsistent });
+    assert(!g.bankrupt && g.incomePerMin() > 0, 'seed ' + seed);
+  }
+});
+
+test('setiap misi tetap punya tujuan ketukan yang sah', () => {
+  for (const m of BK.MISSIONS) assert(!m.go || BK.UPGRADES[m.go] || ['saran', 'manajer', 'kota'].includes(m.go), m.text);
+  assert.strictEqual(BK.MISSIONS.find(m => m.text === 'Pekerjakan manajer').go, 'manajer');
 });
 
 if (failures) { console.log(failures + ' test gagal'); process.exit(1); }

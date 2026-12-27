@@ -13,6 +13,7 @@
   let opts = Object.assign({ sound: true }, store.get(KEY + '-opsi'));
   const saved = store.get(KEY);
   let g = new BK.Game(saved);
+  g.checkMission(); // misi yang sudah terpenuhi di simpanan langsung dihitung
   let tab = 'stasiun', view = 'main', speed = 1, paused = true;
   let drag = null, floats = [], cam = null, dirtyWorld = true, panY = 0, overview = false;
   SFX.setEnabled(opts.sound);
@@ -253,7 +254,13 @@
     set('sat', Math.round(g.sat * 100) + '%');
     const branch = g.branchesPerMin(), inc = g.incomePerMin() + branch;
     set('income', 'Rp ' + BK.fmt(inc));
-    set('site-name', BK.siteAt(g.site).name + (g.managerOn ? ' · manajer' : ''));
+    set('site-name', BK.siteAt(g.site).name);
+    const m0 = g.currentMission(), hire = !g.manager && (g.lv.peron > 0 || g.sites.length > 1 || m0.go === 'manajer' || g.money >= BK.MANAGER_COST);
+    $('btn-man').hidden = view !== 'main' || !(hire || g.manager);
+    set('man-title', g.manager ? `Manajer: ${g.managerOn ? 'nyala' : 'mati'}` : 'Pekerjakan manajer');
+    set('man-note', g.manager ? (g.managerOn ? 'Membeli upgrade sendiri' : 'Ketuk untuk menyalakan') : `Rp ${BK.fmt(BK.MANAGER_COST)}, upgrade otomatis`);
+    $('btn-man').className = g.manager ? (g.managerOn ? 'on' : '') : g.money >= BK.MANAGER_COST ? 'ready' : '';
+    $('mission').classList.toggle('link-on', g.money >= 0 && !!m0.go);
     set('site-more', g.sites.length > 1 ? `${g.sites.length - 1} stasiun lain +Rp ${BK.fmt(branch)}/mnt` : g.canOpen() ? 'Kota baru bisa dibuka' : 'Lihat kota berikutnya');
     $('btn-zoom').hidden = view !== 'main' || g.plats.length < 2; set('btn-zoom', overview ? 'Perbesar' : 'Lihat semua');
     document.querySelector('[data-tab=kota]').classList.toggle('hot', g.canOpen() || (!g.manager && g.money >= BK.MANAGER_COST));
@@ -440,7 +447,7 @@
       ${g.sites.length > 1 ? row('Stasiun lain, per menit', rp(g.branchesPerMin()), 'good') : ''}
       ${sells ? `<details><summary>Hemat biaya: turunkan level</summary>${sells}</details>` : ''}
       <button class="btn teal" id="m-close">Lanjut main</button>`);
-    m.querySelectorAll('[data-sell]').forEach(b => { b.onclick = () => { g.sell(b.dataset.sell); g.drain().forEach(handle); save(); finance(); $('modal').querySelector('details').open = true; }; });
+    m.querySelectorAll('[data-sell]').forEach(b => { b.onclick = () => { g.sell(b.dataset.sell); g.drain().forEach(handle); save(); finance(); const d = $('modal').querySelector('details'); if (d) d.open = true; }; });
     $('m-close').onclick = close;
   }
   // Peta kota: pindah stasiun, buka kota berikutnya, dan manajer.
@@ -485,7 +492,7 @@
   function bankrupt() {
     setView('main');
     sheet(`<h1 class="bad">Bangkrut</h1><p>Utang Rp ${BK.fmt(-g.money)} tidak lunas dalam ${g.debtLimit()} kereta. Biaya ruang dan gerbong lebih besar daripada pendapatan tiket.</p>
-      ${g.rescued ? '<p>Bantuan pusat sudah pernah dipakai.</p>' : '<button class="opt" id="m-rescue"><b>Terima bantuan pusat</b>Utang dihapus dan modal baru. Tiap ruang turun 3 level dan satu gerbong dilepas. Stasiun lain tetap milik Anda. Hanya sekali.</button>'}
+      ${g.rescued ? '<p>Bantuan pusat sudah pernah dipakai.</p>' : '<button class="opt" id="m-rescue"><b>Terima bantuan pusat</b>Utang dihapus dan modal baru. Semua ruang disamakan levelnya, sedikit lebih rendah, dan gerbong disesuaikan. Stasiun lain tetap milik Anda. Hanya sekali.</button>'}
       <button class="opt" id="m-restart"><b>Mulai dari awal</b>Stasiun baru dengan modal awal.</button>`);
     if (!g.rescued) $('m-rescue').onclick = () => { g.rescue(); g.drain().forEach(handle); save(); buildCards(); close(); toast('Kesempatan kedua. Naikkan semua ruang bersama-sama.', 'good'); };
     $('m-restart').onclick = restart;
@@ -517,7 +524,7 @@
     requestAnimationFrame(frame);
   }
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { hiddenAt = Date.now(); save(); } else if (hiddenAt && store.get(STARTED) && $('modal').hidden) welcomeBack((Date.now() - hiddenAt) / 1000);
+    if (document.hidden) { hiddenAt = Date.now(); save(); } else if (hiddenAt && store.get(STARTED) && !g.bankrupt) welcomeBack((Date.now() - hiddenAt) / 1000);
   });
   setInterval(save, 10000);
   buildCards();
@@ -526,7 +533,27 @@
   $('btn-site').onclick = () => { SFX.tap(); cities(); };
   $('btn-zoom').onclick = () => { SFX.tap(); overview = !overview; panY = 0; refreshPanel(); };
   $('plats').onclick = e => { if (e.target.dataset.p) { SFX.tap(); g.focus = +e.target.dataset.p; refreshPanel(); } };
-  $('mission').onclick = () => { if (g.money < 0) finance(); };
+  $('btn-man').onclick = () => {
+    if (g.manager) { g.managerOn = !g.managerOn; SFX.tap(); }
+    else if (g.hireManager()) { SFX.fanfare(); toast('Manajer mulai bekerja di semua kota', 'good'); }
+    else { SFX.error(); toast(`Uang kurang Rp ${BK.fmt(BK.MANAGER_COST - g.money)} untuk manajer`, 'bad'); }
+    save(); refreshPanel();
+  };
+  // Misi yang diketuk membuka tempat untuk menyelesaikannya.
+  $('mission').onclick = () => {
+    if (g.money < 0) return finance();
+    const go = g.currentMission().go;
+    if (!go) return;
+    SFX.tap();
+    if (go === 'kota' || go === 'manajer') return cities();
+    const id = go === 'saran' ? g.suggest() : go;
+    if (!BK.UPGRADES[id]) return;
+    if (view !== 'main') setView('main');
+    tab = BK.UPGRADES[id].tab; buildCards();
+    const card = $('cards').querySelector(`[data-id=${id}]`);
+    card.scrollIntoView({ inline: 'center', block: 'nearest' });
+    if (card.animate) card.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: 350, iterations: 2 });
+  };
   if (g.bankrupt) bankrupt(); else if (store.get(STARTED)) { if (!(saved && saved.t && welcomeBack((Date.now() - saved.t) / 1000))) paused = false; } else welcome();
   requestAnimationFrame(frame);
   self.BKUI = { get game() { return g; }, setView };

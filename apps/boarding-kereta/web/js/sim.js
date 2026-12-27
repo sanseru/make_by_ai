@@ -112,24 +112,27 @@
   };
   const isTrack = id => TRACKS.includes(id);
 
+  // go: yang dibuka saat misi diketuk (id upgrade, 'manajer', 'kota', atau 'saran').
   const MISSIONS = [
     { text: 'Berangkatkan kereta pertama', reward: 5000, goal: 1, val: g => g.stats.trains },
-    { text: 'Beli 3 upgrade', reward: 6000, goal: 3, val: g => g.stats.bought },
+    { text: 'Beli 3 upgrade', go: 'saran', reward: 6000, goal: 3, val: g => g.stats.bought },
     { text: 'Isi minimal 90% kursi', reward: 10000, goal: 1, val: g => g.stats.full },
-    { text: 'Sambung gerbong ke-2', reward: 15000, goal: 1, val: g => g.lv.gerbong },
+    { text: 'Sambung gerbong ke-2', go: 'gerbong', reward: 15000, goal: 1, val: g => g.lv.gerbong },
     { text: 'Berangkat tepat waktu 5 kali beruntun', reward: 20000, goal: 5, val: g => g.stats.bestStreak },
-    { text: 'Buka kios kopi & roti', reward: 20000, goal: 1, val: g => g.lv.kopi },
-    { text: 'Sambung gerbong ke-3', reward: 40000, goal: 2, val: g => g.lv.gerbong },
+    { text: 'Buka kios kopi & roti', go: 'kopi', reward: 20000, goal: 1, val: g => g.lv.kopi },
+    { text: 'Sambung gerbong ke-3', go: 'gerbong', reward: 40000, goal: 2, val: g => g.lv.gerbong },
     { text: 'Isi 57 kursi dalam satu kereta', reward: 60000, goal: 57, val: g => g.stats.bestLoad },
-    { text: 'Buka pindai wajah', reward: 40000, goal: 1, val: g => g.lv.pindai },
-    { text: 'Buka toko oleh-oleh', reward: 40000, goal: 1, val: g => g.lv.oleh },
-    { text: 'Buka ruang VIP', reward: 60000, goal: 1, val: g => g.lv.vip },
-    { text: 'Naikkan kelas gerbong ke Bisnis', reward: 80000, goal: 2, val: g => g.lv.kelas },
-    { text: 'Bangun peron ke-2', reward: 150000, goal: 1, val: g => g.best('peron') },
-    { text: 'Pekerjakan manajer', reward: 150000, goal: 1, val: g => (g.manager ? 1 : 0) },
-    { text: 'Bangun peron ke-3', reward: 400000, goal: 2, val: g => g.best('peron') },
-    { text: 'Buka stasiun kedua', reward: 1000000, goal: 2, val: g => g.sites.length },
-    { text: 'Buka stasiun di luar negeri', reward: 60000000, goal: 5, val: g => g.sites.length },
+    { text: 'Buka pindai wajah', go: 'pindai', reward: 40000, goal: 1, val: g => g.lv.pindai },
+    { text: 'Buka toko oleh-oleh', go: 'oleh', reward: 40000, goal: 1, val: g => g.lv.oleh },
+    { text: 'Buka ruang VIP', go: 'vip', reward: 60000, goal: 1, val: g => g.lv.vip },
+    { text: 'Naikkan kelas gerbong ke Bisnis', go: 'kelas', reward: 80000, goal: 2, val: g => g.lv.kelas },
+    { text: 'Bangun peron ke-2', go: 'peron', reward: 150000, goal: 1, val: g => g.best('peron') },
+    { text: 'Pekerjakan manajer', go: 'manajer', reward: 150000, goal: 1, val: g => (g.manager ? 1 : 0) },
+    { text: 'Bangun peron ke-3', go: 'peron', reward: 400000, goal: 2, val: g => g.best('peron') },
+    { text: 'Buka stasiun kedua', go: 'kota', reward: 1000000, goal: 2, val: g => g.sites.length },
+    { text: 'Buka stasiun ke-3', go: 'kota', reward: 4000000, goal: 3, val: g => g.sites.length },
+    { text: 'Buka stasiun ke-4', go: 'kota', reward: 15000000, goal: 4, val: g => g.sites.length },
+    { text: 'Buka stasiun di luar negeri', go: 'kota', reward: 60000000, goal: 5, val: g => g.sites.length },
   ];
   const OLD_MISSIONS = 12;     // jumlah misi tetap di v0.2
   // Setelah misi tetap habis, misi berikutnya dibuat terus dan makin besar.
@@ -358,6 +361,8 @@
     suggest() {
       const c = this.capacities(), low = this.bottleneck();
       const extra = ['kopi', 'kelas', 'oleh', 'pindai', 'vip'].filter(k => !this.maxed(k)).map(k => [k, this.payback(k)]).sort((a, b) => a[1] - b[1]);
+      const want = this.currentMission().go; // upgrade yang diminta misi didahulukan bila uangnya longgar
+      if (this.lv.gerbong && UPGRADES[want] && !isTrack(want) && want !== 'gerbong' && !this.maxed(want) && this.cost(want) <= this.money * 0.6) return want;
       if (this.lv.gerbong && extra[0] && extra[0][1] < 5) return extra[0][0];
       const cheapNew = extra.find(([k]) => !this.lv[k] && this.cost(k) < this.money * 0.2); // ruang baru yang sudah murah layak dibuka
       if (cheapNew) return cheapNew[0];
@@ -434,7 +439,11 @@
     // Bantuan pusat, sekali saja: aset dipangkas, utang dihapus.
     rescue() {
       if (!this.bankrupt || this.rescued) return false;
-      for (const k in UPGRADES) if (k !== 'peron') this.lv[k] = isTrack(k) ? Math.max(1, this.lv[k] - 3) : Math.max(0, this.lv[k] - 1);
+      // Semua ruang disamakan dan gerbong disesuaikan, supaya stasiun yang timpang tidak langsung bangkrut lagi.
+      const even = Math.max(1, Math.round(TRACKS.reduce((a, k) => a + this.lv[k], 0) / TRACKS.length) - 2);
+      for (const k of TRACKS) this.lv[k] = even;
+      for (const k of ['kelas', 'kopi', 'pindai', 'oleh', 'vip']) this.lv[k] = Math.max(0, this.lv[k] - 1);
+      this.lv.gerbong = Math.min(this.lv.gerbong, Math.ceil(this.cap('promo') / CAR_SEATS) - 1);
       this.money = 30000 * this.k; this.debt = 0; this.sat = Math.max(0.7, this.sat);
       this.rescued = true; this.bankrupt = false;
       for (const pl of this.plats) pl.cars = this.trainLen();
